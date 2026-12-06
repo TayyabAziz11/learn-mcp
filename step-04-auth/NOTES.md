@@ -77,6 +77,10 @@ Uses its own D1 database (`learn-mcp-step-04-auth`) and KV namespace, separate f
 
 **Project defence recording:** not yet recorded — add the link here once done (first milestone, due after this step; see `SUBMITTING.md`).
 
+## Practice questions
+
+Practice: 1 B, 2 C, 3 D, 4 A, 5 B, 6 C, 7 A, 8 D, 9 C, 10 A (10/10, answered without AI, before opening the answer key)
+
 ## Reflection
 
 - **What I learned:** The core idea tying this whole step together is that "who is calling" must always resolve the same way — from a verified token claim, never a tool argument or a cached value — and get re-checked on every call. Adding optional Google sign-in made this click even harder: the server has to treat two completely different sign-in methods (email/password and Google OAuth) as interchangeable once a session exists, because tenancy, role and the `/consent` resume logic don't care which one got you there. Testing it live from claude.ai — disconnecting, clearing the session, connecting fresh, going through Google's real consent screen, then doing the same with a brand-new email account — proved both paths produce an identical, correctly isolated result.
