@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-04",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-04",
+  "vars": {
+    "BETTER_AUTH_URL": "https://learn-mcp-step-04.tayyablaptop019.workers.dev"
+  },
+  // @modelcontextprotocol/core (a dependency of @modelcontextprotocol/server)
+  // imports the "zod/v4" subpath, while better-auth and our own code import
+  // plain "zod". Both resolve to zod 4.x, but as separate module instances
+  // whose classes (e.g. ZodLazy) aren't recognized by each other, which
+  // crashes the Worker at startup with "ZodLazy is not a constructor".
+  // Aliasing "zod/v4" to "zod" makes esbuild bundle a single shared copy.
+  "alias": {
+    "zod/v4": "zod"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "NOTES",
+      "id": "aedf5f85540b4652b6fabcb1e02f2831"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "learn-mcp-step-04-auth",
+      "database_id": "ae7fdfdc-f31a-483b-9e4c-9298b9207ae8"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}
