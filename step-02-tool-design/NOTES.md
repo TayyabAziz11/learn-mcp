@@ -6,12 +6,19 @@
 
 A small "notes" toolset for Stockroom's sales reps to log and retrieve customer call notes:
 
-- `list_notes(customer?)` — list saved notes, optionally filtered to one customer (`readOnlyHint`)
+- `list_notes(customer?, limit?, cursor?)` — list saved notes, optionally filtered to one customer, paginated (`readOnlyHint`)
 - `get_note(id)` — fetch one note's full text by id (`readOnlyHint`)
 - `create_note(customer, text)` — save a new note
 - `delete_note(id)` — permanently delete a note (`destructiveHint`)
 
 Notes are stored in a dedicated Cloudflare Workers KV namespace (`learn-mcp-step-02-notes`, bound as `NOTES`), never in the Worker's memory, so any copy of the Worker can read and write them. Every tool returns a short text summary *and* `structuredContent` built from a shared Zod schema. Errors (an unknown note id) are returned as `isError: true` with a message that tells the model what to do next, instead of throwing.
+
+## Input validation and data integrity
+
+- **UUIDs validated at the schema, not just the handler.** `get_note` and `delete_note`'s `id` field is `z.string().uuid(...)`, so a malformed id (not shaped like a UUID at all) is rejected by the input schema itself with a clear message, before the handler ever runs — rather than reaching `readNote`/KV and only then returning "not found".
+- **`customer` and `text` reject whitespace-only input.** Every string input that matters uses `.trim().min(1, "...")`, so `"   "` is treated the same as `""` — trimmed to nothing, then rejected — and a value that's valid but has stray surrounding whitespace (e.g. `"  Karachi Foods  "`) is silently cleaned up rather than stored with the whitespace baked in.
+- **Stored KV JSON is validated on the way *out*, not just trusted.** `readNote` and `list_notes` both run whatever `kv.get(..., "json")` returns through `noteSchema.safeParse` (`parseStoredNote`) instead of a TypeScript `as Note` cast. A cast only satisfies the compiler; it does nothing at runtime, so a note written by an older version of this server, or corrupted some other way, would previously have been passed straight to a tool's response unchecked. Now a value that fails the schema is logged and treated as if it weren't there, rather than handed on to a caller.
+- **Cursor-based pagination for `list_notes`.** `limit` (max 100, default 50) and `cursor` are passed straight through to KV's own `list()` call, which is itself cursor-paginated — this server never has to enumerate every key in the namespace to answer one `list_notes` call. When more notes exist than fit in one page, the result's `structuredContent.cursor` carries the exact value to pass back in the next call, and the text summary says so explicitly. One real, documented tradeoff: KV has no server-side filter, so a `customer` filter combined with a small `limit` may need more than one page to find a match for that customer — the fix for genuinely filtered search is moving business data to Postgres from step 5, not something to work around here.
 
 ## How tool design was chosen
 
@@ -29,9 +36,14 @@ npm run dev        # starts the Worker locally with wrangler dev
 
 ## How to test it
 
-- **Automated test:** `npm test` runs 4 Vitest tests (`@cloudflare/vitest-plugin`): a note saved via `create_note` is visible to `list_notes` and `get_note`; an unknown id returns a recoverable error instead of throwing; `delete_note` removes a note so it no longer appears; and 20 concurrent `create_note` calls each keep their own customer and text with no cross-talk.
+- **Automated tests:** `npm test` runs 12 Vitest tests (`@cloudflare/vitest-plugin`):
+  - the original 4: a note saved via `create_note` is visible to `list_notes` and `get_note`; `delete_note` removes a note so it no longer appears; and 20 concurrent `create_note` calls each keep their own customer and text with no cross-talk;
+  - a well-formed but unknown UUID returns a recoverable "No note found" error from `get_note`, distinct from a malformed (non-UUID) id, which is rejected by the schema itself with a message naming "UUID";
+  - `create_note` rejects an empty customer name, a whitespace-only customer name, and whitespace-only note text, and trims surrounding whitespace from an otherwise-valid customer/text pair;
+  - `delete_note` rejects a malformed id the same way `get_note` does;
+  - `list_notes` with `limit: 1` returns a `cursor` when more notes exist, and that cursor correctly fetches the next page; a `limit` above the 100 maximum is rejected.
 - **Typecheck:** `npm run typecheck`.
-- **MCP Inspector / curl:** same as step 1, against `http://127.0.0.1:8787/mcp` or the live URL above.
+- **MCP Inspector / curl:** same as step 1, against `http://127.0.0.1:8787/mcp` or the live URL above. Verified against the **deployed** URL after redeploying with these changes: `tools/list` now shows `list_notes`'s `inputSchema` with `limit`/`cursor` properties and `outputSchema` with a `cursor` property, and a `get_note` call with `{"id":"not-a-real-id"}` returns `isError: true` with a message naming "UUID" rather than reaching KV at all.
 
 ## How to deploy it
 
@@ -55,6 +67,10 @@ None of these name a tool; all five picked the correct one in both clients:
 3. "Can you pull up the full details of that note you just saved?" → `get_note`
 4. "Show me every note we've saved so far." → `list_notes` (unfiltered)
 5. "That last note is wrong, please remove it." → `delete_note`
+
+## Practice questions
+
+Practice: 1 B, 2 A, 3 C, 4 D, 5 A, 6 B, 7 D, 8 A, 9 C, 10 D (10/10, answered without AI, before opening the answer key)
 
 ## Reflection
 
