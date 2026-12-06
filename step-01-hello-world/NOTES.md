@@ -18,11 +18,23 @@ npm install
 npm run dev        # starts the Worker locally with wrangler dev (http://127.0.0.1:8787/mcp)
 ```
 
+## Input validation
+
+Both tools trim leading/trailing whitespace before checking length, so a whitespace-only input is rejected the same as an empty one, and both have a 100-character maximum (Zod 4's `.trim().min(1, "...").max(100, "...")`), with a clear, named error message rather than a generic schema-mismatch string.
+
 ## How to test it
 
 - **MCP Inspector:** `npx @modelcontextprotocol/inspector`, then add a server with transport "streamable-http" and URL `http://127.0.0.1:8787/mcp` (when running locally) or the live URL above.
-- **Automated test:** `npm test` runs a Vitest test (using `@cloudflare/vitest-plugin`) that sends 20 concurrent `greet` calls with different names and checks each response is isolated to its own name — proof the server keeps no state between requests.
+- **Automated tests:** `npm test` runs 11 Vitest tests (using `@cloudflare/vitest-plugin`):
+  - the original 20-concurrent-calls isolation test, proving the server keeps no state between requests;
+  - `greet`: rejects an empty name, rejects a whitespace-only name, rejects a name over 100 characters, accepts a name exactly at the 100-character limit, trims surrounding whitespace from a valid name, and rejects a `tools/call` with no `arguments` object at all;
+  - `get_time`: defaults to UTC with no timezone given, returns a clear `isError` result for an invalid IANA timezone name, rejects a whitespace-only timezone, and formats a valid IANA timezone correctly.
 - **Typecheck:** `npm run typecheck` (runs `wrangler types && tsc`).
+- **Verified against the deployed endpoint with `curl`** (same JSON-RPC body the MCP Inspector and real clients send), after redeploying with the validation changes above:
+  - `tools/list` on the live URL shows both schemas now carry `"maxLength":100` alongside the existing `"minLength":1`.
+  - An empty `name` returns `{"isError":true, ...}` with the message `Input validation error: Invalid arguments for tool greet: name: name cannot be empty or whitespace-only`.
+  - A whitespace-only `name` (`"   "`, sent via a request body file to rule out any shell-quoting issue) returns the same rejection — confirming `.trim()` really runs on the live Worker, not only in the local test suite.
+  - An invalid timezone (`"Not/Real"`) returns `{"isError":true, "content":[{"text":"\"Not/Real\" is not a recognized IANA timezone name."}]}` rather than throwing.
 
 ## How to deploy it
 
@@ -41,6 +53,10 @@ Requires a `workers.dev` subdomain registered on the Cloudflare account first (o
 
 - ✅ Claude (claude.ai) — custom connector, `greet` tool called successfully (`claude.png`)
 - ✅ ChatGPT (Plugins / custom MCP server) — `greet` tool called successfully (`chatgpt.png`)
+
+## Practice questions
+
+Practice: 1 B, 2 D, 3 A, 4 C, 5 A, 6 C, 7 B, 8 D, 9 B, 10 C (10/10, answered without AI, before opening the answer key)
 
 ## Reflection
 
