@@ -1,0 +1,41 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-06",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-07",
+  "vars": {
+    "BETTER_AUTH_URL": "https://learn-mcp-step-06.tayyablaptop019.workers.dev"
+  },
+  // @modelcontextprotocol/core (a dependency of @modelcontextprotocol/server)
+  // imports the "zod/v4" subpath, while better-auth and our own code import
+  // plain "zod". Both resolve to zod 4.x, but as separate module instances
+  // whose classes (e.g. ZodLazy) aren't recognized by each other, which
+  // crashes the Worker at startup with "ZodLazy is not a constructor".
+  // Aliasing "zod/v4" to "zod" makes esbuild bundle a single shared copy.
+  "alias": {
+    "zod/v4": "zod"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "learn-mcp-step-06-auth",
+      "database_id": "fb53a288-6706-4958-a6e0-60bfe6d112ad"
+    }
+  ],
+  // Points at the step-06 (production) Neon branch, connecting as the
+  // least-privilege app_user role (see db/migrations/0005_app_user_role.sql),
+  // never the branch owner. Query caching is off: Hyperdrive's cache keys on
+  // query text alone, not on the per-transaction app.tenant_id setting a
+  // request sets (see forTenant in src/db.ts), so an identical query string
+  // from two different companies could otherwise return one company's
+  // cached rows to the other (book lesson 19.9).
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "afeee0f59f6b43058334f1be93ac8a38"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}
