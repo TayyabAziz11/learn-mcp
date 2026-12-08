@@ -109,3 +109,14 @@ This is still only one small test document and four probe questions — re-check
 **`find_products`** was also tried live (ChatGPT) with "something for keeping vaccines cold" against the same test company, which has no product catalog loaded — correctly returned `{ abstained: true, matches: [] }` rather than inventing a product.
 
 **ChatGPT connector setup:** Settings → Plugins → Add → "Add custom MCP server" → name, description, server URL (`.../mcp`), Authentication left as `OAuth` → "Create as a plugin" → redirects to this server's own `/consent` page (session already signed in from the Claude.ai test) → Allow. The connector then attaches to a chat via the "+" → tool picker, same as any other ChatGPT connector.
+
+Screenshots:
+
+- `claude.png` — an on-topic discount question in Claude, correctly cited against the 3-line policy document
+- `claude-abstain.png` — the free-shipping question in Claude, correctly abstaining after the threshold fix
+- `chatgpt.png` — the same on-topic discount question in ChatGPT, correctly cited
+- `chatgpt-abstain.png` — the free-shipping question in ChatGPT, correctly abstaining
+
+## Practice questions
+
+Practice: 1 A, 2 D, 3 B, 4 C, 5 B, 6 A, 7 D, 8 B, 9 C, 10 D — **10/10** against the book's answer key.
