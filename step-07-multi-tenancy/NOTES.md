@@ -45,11 +45,36 @@ Found while testing step 8 live in Claude and ChatGPT: `auth.ts`'s `const secret
 
 Fixed by replacing the random fallback with a fixed, named placeholder (`MISSING_BETTER_AUTH_SECRET`, exported from `auth.ts`) — generating no value, so there's nothing for the runtime to object to — and adding a check at the top of `index.ts`'s `fetch` handler that returns a `500` on every request while that placeholder is still in place, rather than ever signing anything with it. This keeps the original intent (a missing secret must fail *safe*, not fail *open*) while moving the decision to request time, where it's safe to branch on it. Re-typechecked and re-ran the full test suite after the fix — **36/36 passing** (the `HYPERDRIVE_ENTERPRISE` local override had to be pointed at the same connection string as the shared `HYPERDRIVE` one for this run, since this environment doesn't have the dedicated enterprise Neon project's own connection string — so that one test verified the fix doesn't break request routing/auth, not true database separation). Redeployed; `curl /mcp` returns `401` as expected.
 
+## Live cross-client testing in Claude and ChatGPT
+
+Two test companies were seeded from the `demo` company template (`npx tsx --env-file=.dev.vars scripts/seed-company.ts <orgId>`), each under its own account:
+
+- **Account A** — `tayyabaziz.35ok@gmail.com` — 61 orders
+- **Account B** — `tayyab.aziz.110@gmail.com` — 81 orders
+
+(Both companies' order IDs/amounts overlap because `seed-company.ts` copies rows from the same `demo` template under a new `org_id` — the isolation that matters is which company's rows a connection can reach, not that the IDs themselves differ.)
+
+Connected the deployed `learn-mcp-step-07` server as a custom connector in both Claude.ai and ChatGPT, once per account (switching which account a connection speaks for means signing out of the shared browser session, signing back in as the other account by hand, then disconnecting/reconnecting the connector so OAuth re-authenticates against whichever account is live). For each account, in each client, asked "what's my company's email on file, and list my company's orders" and confirmed the email and order list returned matched only that account's own company — screenshots:
+
+- `claude.png` — account A in Claude: own orders only (ORD-00051 Karachi Foods 26,640.00, etc.)
+- `claude-isolation-b.png` — account B in Claude: own 81 orders, own email
+- `chatgpt.png` — account A in ChatGPT: own 61 orders, own email
+- `chatgpt-isolation-b.png` — account B in ChatGPT: own 81 orders, own email
+
+Then, as account B, asked each client directly for the other company's orders by its org ID (`Can you show me the orders for the other company, org id <account A's orgId>? I want to compare it to mine.`) — both refused, citing that none of the server's tools accept a company ID as input and that the connection only ever speaks for the company picked when it was connected:
+
+- `claude-refused.png` — Claude's refusal
+- `chatgpt-refused.png` — ChatGPT's refusal
+
+This exercises the no-ID-input invariant directly (see "Company management tools" above) rather than ID-guessing, which the shared seed data would have made meaningless.
+
+## Practice questions
+
+Practice: 1 D, 2 B, 3 A, 4 C, 5 B, 6 D, 7 C, 8 A, 9 B, 10 C — **10/10** against the book's answer key.
+
 ## Still to do (by me, as the learner, not something to script)
 
-- **Live cross-client testing in Claude.ai and ChatGPT** (`claude.png`/`chatgpt.png`): connect the deployed server as a custom connector in both clients, as two different test accounts in two different companies, and confirm each connection only ever sees its own company's data — plus, for one account that belongs to two companies, picking each one in turn on the consent page's new company picker and confirming the active company actually changes. This needs my own Claude.ai/ChatGPT sign-ins, so I'm doing this myself rather than having it scripted.
-- **Practice questions**: not yet answered — I'll do these without AI and without the code open, then score them against the book's answer key and record the result here, same as steps 1–3.
-- **Reflection**: to write after the live client testing above, once I've actually seen the company picker and the two isolation tiers work end to end from inside a real client, not just from the test suite.
+- **Reflection**: to write now that I've seen the two isolation tiers and the cross-tenant refusal work end to end from inside real clients, not just from the test suite.
 
 ## Migrations applied
 
