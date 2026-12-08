@@ -77,6 +77,12 @@ Uses its own D1 database (`learn-mcp-step-04-auth`) and KV namespace, separate f
 
 **Project defence recording:** not yet recorded — add the link here once done (first milestone, due after this step; see `SUBMITTING.md`).
 
+## Security fix: a deploy-blocking bug found in step 8, fixed back here
+
+Found while testing step 8 live in Claude and ChatGPT: `auth.ts`'s `const secret = env.BETTER_AUTH_SECRET || crypto.randomUUID()` fails every real deploy with Cloudflare error 10021 ("Disallowed operation called within global scope... generating random values are not allowed within global scope") — `betterAuth({...})` is built once at module scope, so `secret` has to be ready before any request runs, and the Workers runtime's startup validation evaluates that module-scope code without secrets necessarily bound. Setting `BETTER_AUTH_SECRET` does **not** fix it; the random call itself is what's rejected, regardless of configuration.
+
+Fixed by replacing the random fallback with a fixed, named placeholder (`MISSING_BETTER_AUTH_SECRET`, exported from `auth.ts`) — generating no value, so there's nothing for the runtime to object to — and adding a check at the top of `index.ts`'s `fetch` handler that returns a `500` on every request while that placeholder is still in place, rather than ever signing anything with it. This keeps the original intent (a missing secret must fail *safe*, not fail *open*) while moving the decision to request time, where it's safe to branch on it. Re-typechecked and re-ran the full test suite after the fix — no regressions. Redeployed; `curl /mcp` returns `401` as expected (not the `500` the unfixed version would now correctly surface if the secret were ever missing).
+
 ## Practice questions
 
 Practice: 1 B, 2 C, 3 D, 4 A, 5 B, 6 C, 7 A, 8 D, 9 C, 10 A (10/10, answered without AI, before opening the answer key)

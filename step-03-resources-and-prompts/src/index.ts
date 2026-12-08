@@ -15,8 +15,17 @@
 // of leaving everything to the model's judgment.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createMcpHandler } from "agents/mcp/server";
-import { McpServer, ResourceNotFoundError, ResourceTemplate } from "@modelcontextprotocol/server";
+import {
+  McpServer,
+  ProtocolError,
+  ProtocolErrorCode,
+  ResourceNotFoundError,
+  ResourceTemplate,
+} from "@modelcontextprotocol/server";
 import { z } from "zod";
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const envStorage = new AsyncLocalStorage<Env>();
 
@@ -32,17 +41,36 @@ function getNotesKv(): KVNamespace {
 const NOTE_KEY_PREFIX = "note:";
 
 const noteSchema = z.object({
-  id: z.string().describe("The note's id."),
-  customer: z.string().describe("The customer the note is about."),
-  text: z.string().describe("What was discussed or should be remembered."),
+  id: z.string().uuid().describe("The note's id."),
+  customer: z.string().min(1).max(200).describe("The customer the note is about."),
+  text: z.string().min(1).max(2000).describe("What was discussed or should be remembered."),
   createdAt: z.string().describe("When the note was created, as an ISO 8601 timestamp."),
 });
 
 type Note = z.infer<typeof noteSchema>;
 
+// KV stores whatever JSON a `put()` call happened to write — nothing
+// enforces the shape on the way in or out. A TypeScript cast on a
+// `kv.get(key, "json")` result only satisfies the compiler, not the
+// runtime, so a note written by an older version of this server (or
+// corrupted some other way) would otherwise be trusted as well-formed
+// and passed straight to a tool, resource or prompt. Routing every read
+// through this one helper means a malformed stored value is treated as
+// "not there" everywhere a note is read, in one place instead of three.
+function parseStoredNote(raw: unknown, key: string): Note | null {
+  if (raw === null) return null;
+  const parsed = noteSchema.safeParse(raw);
+  if (!parsed.success) {
+    console.error(`Stored note at key "${key}" failed validation`, parsed.error.message);
+    return null;
+  }
+  return parsed.data;
+}
+
 async function readNote(id: string): Promise<Note | null> {
-  const stored = await getNotesKv().get(NOTE_KEY_PREFIX + id, "json");
-  return (stored as Note | null) ?? null;
+  const key = NOTE_KEY_PREFIX + id;
+  const stored = await getNotesKv().get(key, "json");
+  return parseStoredNote(stored, key);
 }
 
 async function listAllNotes(): Promise<Note[]> {
@@ -54,8 +82,66 @@ async function listAllNotes(): Promise<Note[]> {
   // — real business data moves to Postgres from step 5.
   const listed = await kv.list({ prefix: NOTE_KEY_PREFIX });
   return (
-    await Promise.all(listed.keys.map((key) => kv.get(key.name, "json")))
+    await Promise.all(
+      listed.keys.map((key) => kv.get(key.name, "json").then((raw) => parseStoredNote(raw, key.name))),
+    )
   ).filter((note): note is Note => note !== null);
+}
+
+// Shared by list_notes and summarize_notes: an optional [since, until)
+// window over a note's createdAt timestamp. ISO 8601 strings compare
+// correctly with plain string comparison, so no Date parsing is needed
+// to filter — only to validate the input is a real, parseable date.
+const dateRangeSchema = z.object({
+  since: z
+    .string()
+    .datetime({ message: "since must be an ISO 8601 date-time, e.g. 2026-11-01T00:00:00Z" })
+    .optional()
+    .describe(
+      "Only include notes created at or after this ISO 8601 date-time. Omit for no lower bound.",
+    ),
+  until: z
+    .string()
+    .datetime({ message: "until must be an ISO 8601 date-time, e.g. 2026-11-30T23:59:59Z" })
+    .optional()
+    .describe(
+      "Only include notes created before this ISO 8601 date-time. Omit for no upper bound.",
+    ),
+});
+
+function filterByDateRange(notes: Note[], since?: string, until?: string): Note[] {
+  return notes.filter((note) => {
+    if (since && note.createdAt < since) return false;
+    if (until && note.createdAt >= until) return false;
+    return true;
+  });
+}
+
+// Shared by summarize_notes's single prompt-message builder, so the
+// date-range and customer-filter wording isn't duplicated between the
+// "has a tag" and "no tag" branches the way the original version did.
+function buildSummarizePromptText(tag: string | undefined, since: string | undefined, until: string | undefined): string {
+  const scope = tag ? "what's been happening with " + tag : "this week's customer notes";
+  const filterPart = tag ? ' with customer: "' + tag + '"' : " with no customer filter";
+  const rangePart =
+    (since ? ' since: "' + since + '"' : "") + (until ? ' until: "' + until + '"' : "");
+  const rangeNote =
+    since && until
+      ? " created between " + since + " and " + until
+      : since
+        ? " created on or after " + since
+        : until
+          ? " created before " + until
+          : "";
+  return (
+    "Call list_notes" +
+    filterPart +
+    rangePart +
+    " (or read the matching note://{id} resources) and write a short summary of " +
+    scope +
+    rangeNote +
+    ", grouping related notes and calling out anything that still needs follow-up."
+  );
 }
 
 function noteResourceUri(id: string): string {
@@ -87,12 +173,14 @@ function createServer(): McpServer {
       inputSchema: z.object({
         customer: z
           .string()
-          .min(1)
+          .trim()
+          .min(1, "customer cannot be empty or whitespace-only")
           .max(200)
           .optional()
           .describe(
             "Only return notes for this customer name, e.g. 'Karachi Foods'. Omit to list every note.",
           ),
+        ...dateRangeSchema.shape,
       }),
       outputSchema: z.object({ notes: z.array(noteSchema) }),
       annotations: {
@@ -103,11 +191,12 @@ function createServer(): McpServer {
         openWorldHint: false,
       },
     },
-    async ({ customer }) => {
+    async ({ customer, since, until }) => {
       const notes = await listAllNotes();
-      const filtered = customer
+      const byCustomer = customer
         ? notes.filter((note) => note.customer.toLowerCase() === customer.toLowerCase())
         : notes;
+      const filtered = filterByDateRange(byCustomer, since, until);
       filtered.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
       return {
@@ -137,7 +226,10 @@ function createServer(): McpServer {
       description:
         "Get the full text of one saved customer note by its id. Use this after list_notes, once you know which note the user means.",
       inputSchema: z.object({
-        id: z.string().min(1).describe("The note's id, as returned by list_notes or create_note."),
+        id: z
+          .string()
+          .uuid("id must be a valid note id (a UUID), as returned by list_notes or create_note")
+          .describe("The note's id, as returned by list_notes or create_note."),
       }),
       outputSchema: z.object({ note: noteSchema }),
       annotations: {
@@ -182,12 +274,14 @@ function createServer(): McpServer {
       inputSchema: z.object({
         customer: z
           .string()
-          .min(1)
+          .trim()
+          .min(1, "customer cannot be empty or whitespace-only")
           .max(200)
           .describe("The customer's name, e.g. 'Karachi Foods'."),
         text: z
           .string()
-          .min(1)
+          .trim()
+          .min(1, "text cannot be empty or whitespace-only")
           .max(2000)
           .describe(
             "What happened or what to remember, e.g. 'Called Ali, wants a price list on Friday.'",
@@ -235,7 +329,10 @@ function createServer(): McpServer {
       description:
         "Permanently delete a saved note by id. This cannot be undone, so only call it when the user explicitly asks to remove or delete a note — never just because a note looks out of date.",
       inputSchema: z.object({
-        id: z.string().min(1).describe("The note's id to delete, as returned by list_notes."),
+        id: z
+          .string()
+          .uuid("id must be a valid note id (a UUID), as returned by list_notes")
+          .describe("The note's id to delete, as returned by list_notes."),
       }),
       outputSchema: z.object({ id: z.string(), deleted: z.boolean() }),
       annotations: {
@@ -301,6 +398,18 @@ function createServer(): McpServer {
     },
     async (uri, variables) => {
       const id = Array.isArray(variables.id) ? variables.id[0] : variables.id;
+      // A malformed id (not shaped like a UUID at all) is a different
+      // problem from a well-formed id that simply has no matching note:
+      // the former is a bad request (InvalidParams), the latter is
+      // ResourceNotFound. Telling them apart gives the model — or a
+      // person debugging a hand-typed note:// URI — a clearer signal
+      // than "not found" for both.
+      if (!UUID_PATTERN.test(id)) {
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidParams,
+          `Invalid note resource URI "${uri.href}": the id must be a valid UUID, as returned by list_notes or create_note.`,
+        );
+      }
       const note = await readNote(id);
       if (!note) {
         throw new ResourceNotFoundError(uri.href);
@@ -327,25 +436,25 @@ function createServer(): McpServer {
     "summarize_notes",
     {
       title: "Summarize my notes",
-      description: "Summarize saved customer notes, optionally filtered to one customer.",
+      description: "Summarize saved customer notes, optionally filtered to one customer and/or a date range.",
       argsSchema: z.object({
         tag: z
           .string()
-          .min(1)
+          .trim()
+          .min(1, "tag cannot be empty or whitespace-only")
           .max(200)
           .optional()
           .describe("Only summarize notes for this customer name. Omit to summarize every note."),
+        ...dateRangeSchema.shape,
       }),
     },
-    ({ tag }) => ({
+    ({ tag, since, until }) => ({
       messages: [
         {
           role: "user",
           content: {
             type: "text",
-            text: tag
-              ? `Call list_notes with customer: "${tag}" (or read the matching note://{id} resources) and write a short summary of what's been happening with ${tag}, grouping related notes and calling out anything that still needs follow-up.`
-              : `Call list_notes with no filter (or read the note://{id} resources) and write a short summary of this week's customer notes, grouped by customer, calling out anything that still needs follow-up.`,
+            text: buildSummarizePromptText(tag, since, until),
           },
         },
       ],

@@ -67,13 +67,20 @@ function resolveBaseURL(value: string | undefined, fallback: string): string {
 
 const baseURL = resolveBaseURL(env.BETTER_AUTH_URL, "http://localhost:8787");
 // Better Auth's CLI (npx auth generate) needs some string here to build the
-// schema, but never signs anything with it. A missing secret must never
-// fall back to a fixed, source-visible value — anyone reading this file
-// could then forge sessions and tokens if BETTER_AUTH_SECRET were ever
-// unset in a real deployment. A fresh random value per process keeps CLI
-// generation working while failing safe (sessions just won't verify)
-// instead of failing open.
-const secret = env.BETTER_AUTH_SECRET || crypto.randomUUID();
+// schema, but never signs anything with it. A random-per-process fallback
+// was tried here first, but the deployed Workers runtime rejects any
+// module-scope call that generates randomness (error 10021,
+// https://developers.cloudflare.com/workers/observability/errors/#validation-errors-10021)
+// — betterAuth({...}) below is built once at module scope, so `secret` has
+// to be ready before any request handler runs, which rules out deferring
+// the randomness into one. So the fallback is this fixed, named placeholder
+// instead: a missing secret must still never fail open (a predictable
+// *signing* secret would let anyone forge tokens), so index.ts's fetch
+// handler checks for this exact value on every request and refuses to
+// serve any of them when it's still in place, rather than silently signing
+// with it.
+export const MISSING_BETTER_AUTH_SECRET = "unset-better-auth-secret-placeholder";
+const secret = env.BETTER_AUTH_SECRET || MISSING_BETTER_AUTH_SECRET;
 
 // The canonical MCP resource identifier, bound into every issued access
 // token. Exported so index.ts can pass the exact same value to

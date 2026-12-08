@@ -1,0 +1,109 @@
+# Step 08: Semantic Search (pgvector) — Notes
+
+**Live `/mcp` URL:** https://learn-mcp-step-08.tayyablaptop019.workers.dev/mcp
+
+## What this server does
+
+Builds on step 07's multi-tenant sales server and adds **search by meaning** on top of the existing RLS-protected Neon database: a sales policy question answered by citing the exact rule (document + line), or an explicit abstention when nothing in the company's policies covers it, plus a product search that finds products by what they do rather than by name. `@cf/baai/bge-m3` on Workers AI (1,024-dimension vectors) embeds both the stored passages/descriptions and every incoming question; pgvector's `<=>` cosine-distance operator does the nearest-neighbor search, filtered through the same `current_setting('app.tenant_id', true)` row-level security every other business table already uses — one company's passages are never visible to another's search, even when both companies store the identical sentence.
+
+## New tools
+
+- `search_sales_policy` (read-only) — embeds the question, returns the nearest policy passages for the caller's own company, each with `documentId`, `line`, `content` and `distance`. Below `ABSTAIN_DISTANCE_THRESHOLD` (`src/policy-search.ts`), returns `abstained: true` and no passages rather than a best-effort guess (book lesson 19.13/19.15's cite-or-abstain pattern).
+- `find_products` (read-only) — same shape, searching `products.description_embedding` instead.
+- `add_policy_document` (admin-only, destructive) — splits a document into one passage per non-blank, non-heading line, embeds every passage through the real `AI` binding, and replaces the previous version of that `document_id` for the caller's company in one transaction (`src/policy-documents.ts`). Refuses members with a clear error; refuses documents over 20,000 characters.
+
+## Data model (`db/migrations/0009_pgvector_policies.sql`, `0010_hnsw_index.sql`)
+
+`policy_documents` (one row per loaded document version) and `policy_passages` (one row per rule, `vector(1024)` embedding nullable only between insert and embed completing) — both under the same `FORCE ROW LEVEL SECURITY` + `tenant_isolation` policy as every other business table, with `TRUNCATE` revoked from `app_user` exactly as step 06 established. `products` gained `description` and `description_embedding` columns, nullable, so a product with no description simply can't be found by `find_products`.
+
+## Embeddings (`src/embeddings.ts`)
+
+`getEmbedder(env)` returns one of two interchangeable `PassageEmbedder`s:
+- the real one, calling `env.AI.run("@cf/baai/bge-m3", {...})` — used by the deployed Worker and by `add_policy_document`;
+- `testEmbedder`, a deterministic non-semantic hash of each exact string into a 1,024-number vector, used by every test and by CI. It's exact-match-only: it does **not** group paraphrases together, so it can verify plumbing (a query, a threshold, a schema) but not retrieval quality — see "Retrieval eval" below for what each mode actually proves.
+
+Workers AI's `AI` binding has **no local simulator at all** (confirmed from `@cloudflare/vitest-plugin`'s own source: it's categorized as "this resource will never have a local simulator," and `remote: true` would mean Miniflare tries a real Cloudflare connection — which hangs indefinitely without real auth, not viable for offline tests/CI). So tests run against a generated copy of `wrangler.jsonc` with the `ai` key stripped (`vitest.config.ts`'s `writeTestWranglerConfig`) — safe only because `EMBEDDINGS_PROVIDER=test` means `env.AI` is never actually read by any test.
+
+## Loading real data (`npm run embed`)
+
+`scripts/embed.ts` loads one of two canned policy sets (`scripts/sample-policies.ts`, companies "a"/"b", each with different discount/return/credit-terms numbers so cross-tenant tests have something real to distinguish) into a company, and embeds every product description that company has — using Cloudflare's **REST API** directly (`POST .../ai/run/@cf/baai/bge-m3` with a bearer token), not the `AI` binding, because a plain Node script run from a developer's machine isn't the deployed Worker and has no binding to call. Needs `CLOUDFLARE_ACCOUNT_ID` and `WORKERS_AI_API_TOKEN` in `.dev.vars` (see `.dev.vars.example` for where to get them) — **not set in this environment**, so `npm run embed` and `eval:retrieval --real` haven't been run against the real model here; see "Still to do" below.
+
+## Retrieval eval (`evals/retrieval.json`, `scripts/eval-retrieval.ts`, `npm run eval:retrieval`)
+
+Twelve fixed questions (six per sample company: five the policies answer, one that's off-topic and must abstain), each with the expected `{documentId, line}` or `"abstain"`. The script seeds its own throwaway companies, loads the sample policies, runs every question through `search_sales_policy`, and reports **found-in-top-3** and **abstention-correct** percentages against a recorded baseline per embedder mode — failing the build if either drops.
+
+The two baselines mean different things and are not comparable to each other:
+- **`test` baseline (`{ foundInTop3: 0, abstention: 2/12 }`)** — measured, not aspirational. The test embedder is a non-semantic hash, so a paraphrased question landing near its expected passage is chance; this baseline exists only to catch a **plumbing** regression (a broken query, a passage that silently failed to load, a schema or threshold change) via a shift in these deterministic numbers. This is what CI runs.
+- **`real` baseline (`{ foundInTop3: 1, abstention: 1 }`)** — a placeholder, not yet measured against the actual bge-m3 model (no Workers AI credentials in this environment — see "Still to do"). Run `npm run eval:retrieval -- --real` once real credentials are available, replace this baseline with what you actually measure, and only raise it again after confirming a later change is a genuine improvement, never to silence a failing run.
+
+CI (`.github/workflows/step-08-ci.yml`, scoped to this step's folder) runs `npm run typecheck`, `npm test` and `npm run eval:retrieval` — all with the test embedder, so it needs Neon/D1 secrets but no Cloudflare API token.
+
+## Indexes and cost (build prompt 8)
+
+**EXPLAIN at today's size:** both `policy_passages` and `products.description_embedding` have essentially no rows yet (the sample data is a handful of passages/products per company). `EXPLAIN` on the search query shows a plain `Seq Scan` — a full scan computing the exact distance to every row, which is both exact and, at this size, cheaper than any index (book lesson 19.14: a small table scans quickly and exactly; an index trades exactness for speed, and only pays for itself once a scan is actually expensive).
+
+**The HNSW index** (`db/migrations/0010_hnsw_index.sql`, applied to the shared Neon branch) is added anyway, as the step asks, with `vector_cosine_ops` matching the `<=>` operator the search queries use. It changes nothing today — re-running `EXPLAIN` after creating it still shows `Seq Scan`, confirmed with `scripts/explain-search.ts` — because pgvector lets the planner choose a sequential scan over the index whenever the index would be slower, and at near-zero rows it always would be. It starts to matter once **one company's own row count** gets large (RLS makes this per-`org_id`, not per-table-total) — a rule of thumb is tens of thousands of passages or products for a single company, the point where a full scan actually costs something. HNSW trades a small chance of missing the true nearest neighbor for much faster search past that point; the default `m`/`ef_construction` are used since a cite-or-abstain tool cares more about not citing the wrong thing than about guaranteeing the single closest match, and nothing in `evals/retrieval.json` has shown a need to tune beyond the defaults.
+
+**Not yet applied:** the step 07 dedicated enterprise Neon database (`learn-mcp-step-08-enterprise`) needs this step's migrations (0009 and 0010) applied separately — `scripts/migrate.ts` only has one `DATABASE_URL` to point at, and this environment's `.dev.vars` only kept that enterprise database's least-privilege `app_user` connection string (for Hyperdrive's local emulation), not an owner connection string with DDL rights. To apply: temporarily set `DATABASE_URL` to that database's **owner** connection string and run `npm run migrate` again (it's idempotent — tracked in `schema_migrations`, same as the shared branch) — flagged here rather than skipped silently.
+
+**Cost estimate, per thousand passages (very rough order of magnitude, not a quote):**
+- **Storage:** a `vector(1024)` column is 4 bytes/dimension + a small header ≈ 4–4.1 KB per embedding; 1,000 passages ≈ 4 MB of vector data, plus the `content` text itself and the HNSW index's own graph structure (HNSW typically adds roughly another 1–2× the raw vector size). Call it **~10–15 MB per 1,000 passages** including the index — trivial against Neon's free-tier storage.
+- **Workers AI (embedding):** `@cf/baai/bge-m3` is billed per token processed (Workers AI's text-embeddings pricing, checked at the time of writing); a short policy sentence is roughly 10–30 tokens, so 1,000 passages is on the order of 10,000–30,000 tokens to embed once — a small fraction of a cent at published per-neuron/per-token rates. Searches cost the same per-question (one embed call per `search_sales_policy`/`find_products` call), not per-passage, so this cost scales with *query volume*, not stored-passage count.
+- The practical cost driver here is query volume (one embed call per search), not storage or the one-time cost of embedding the passages — check Cloudflare's current Workers AI pricing page before quoting a number to a client, since per-token rates change.
+
+## Tests
+
+- `npm run typecheck` — clean.
+- `npm test` — **5 test files, 39 tests, all passing** (270.34s; every test opens real Postgres connections to Neon, consistent with step 06/07's own notes on this — one test alone took ~30s). `fileParallelism: false` stays set for the same real-connection-contention reason step 07 found. The usual benign `pg-cloudflare` `"This socket has been closed"` stderr noise appears throughout and is not a failure.
+- `src/policy-search.test.ts` (new): `search_sales_policy` and `find_products` each get an own-company exact-text match (distance 0 with the test embedder), a cross-tenant isolation check (one company's exact passage text never surfaces in another company's search), and an abstention check on unrelated text; plus `add_policy_document`'s admin-only refusal for a member.
+
+## Local test environment — five issues found and fixed, in order
+
+Getting `npm test` to run at all against this step's real-Postgres, real-AI-binding setup needed five separate fixes, each verified in isolation before moving to the next:
+
+1. **Hyperdrive's local connection string wasn't reaching the test runner.** `@cloudflare/vitest-plugin` reads `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<BINDING>` from plain Node `process.env`, before any Worker binding exists — not from `.dev.vars` the way the Worker's own bindings are loaded. Fixed by adding `loadDevVarsIntoProcessEnv()` to the top of `vitest.config.ts`.
+2. **The `AI` binding has no local simulator at all.** `remote: false` is rejected outright for it; `remote: true` tries a real Cloudflare connection and hangs indefinitely without real auth (confirmed, then abandoned as a dead end). Fixed by stripping the `ai` key from a generated, test-only copy of `wrangler.jsonc` (`writeTestWranglerConfig`) — safe because tests never call `env.AI` (they use the test embedder).
+3. **The generated test config, first written to the OS temp directory, broke `wrangler`'s relative-path resolution** (`"main": "src/index.ts"` resolves against the config file's own directory). Fixed by writing it next to the real `wrangler.jsonc` instead (`.vitest-wrangler.jsonc`, git-ignored, regenerated every run).
+4. **A naive `//`-comment stripper broke on `"https://..."` URLs** inside `wrangler.jsonc`'s string values, truncating the JSON and throwing a parse error. Fixed with a string-literal-aware stripper that only treats `//` as a comment starter outside a quoted string.
+5. **A full `npm test` run looked hung** (several minutes with no output). It wasn't — a single isolated file took ~84s (first-time esbuild bundling plus slow real-Postgres round trips), confirmed by letting it run to completion rather than assuming failure from silence.
+
+## Still to do (flagged, not silently skipped)
+
+- **Real Workers AI credentials** (`CLOUDFLARE_ACCOUNT_ID`, `WORKERS_AI_API_TOKEN` in `.dev.vars`) aren't available in this environment. Once set: run `npm run embed <orgId> a` (or `b`) to load real embedded data for a real company, then `npm run eval:retrieval -- --real` to measure actual retrieval quality and tune `ABSTAIN_DISTANCE_THRESHOLD` in `src/policy-search.ts` against the real numbers rather than the placeholder `real` baseline above.
+- **Apply migrations 0009 and 0010 to the enterprise Neon database** (`learn-mcp-step-08-enterprise`) — see "Not yet applied" above.
+- **Hybrid search** (keyword alongside meaning) — the build prompt asks to try it for product-code-style questions and add it only if the question set shows it helps; not attempted yet, since it depends on the real-model eval numbers above to judge "helps."
+
+## Deploy
+
+**A real bug found and fixed during the first deploy.** `wrangler deploy` initially failed with Cloudflare error 10021, "Disallowed operation called within global scope... generating random values are not allowed within global scope," pointing straight at `src/auth.ts`'s `const secret = env.BETTER_AUTH_SECRET || crypto.randomUUID();` — inherited unchanged from step 4 and, as far as these steps' own NOTES record, never actually exercised by a deploy where `env.BETTER_AUTH_SECRET` was unavailable at module-evaluation time. Setting the `BETTER_AUTH_SECRET` secret on the Worker (`wrangler secret put`, which also had to create the Worker itself, since it didn't exist yet) did **not** fix it — the deployed Workers runtime's own startup validation evaluates top-level module code before any request (and before secrets are necessarily bound there), so any code path that can reach `crypto.randomUUID()` at module scope fails validation regardless of what's actually configured at runtime.
+
+Fixed by removing the random call entirely rather than special-casing it: `auth.ts` now falls back to a fixed, named placeholder (`MISSING_BETTER_AUTH_SECRET`, exported) instead of a random UUID — generating no value, so there's nothing for the runtime to object to — and `index.ts`'s `fetch` handler checks for that exact placeholder on every request, before any auth-dependent work, returning a `500` rather than ever signing anything with it. This keeps the original comment's actual intent (a missing secret must fail *safe*, not fail *open* with a predictable, source-visible signing key) while moving the "what do we do when it's missing" decision from module-load time (where only non-blocking, synchronous code is allowed) to request time (where it's fine to branch on it). The placeholder is harmless for Better Auth's own CLI (`npx auth generate`), which builds the D1 migration schema and never signs anything with the value either way.
+
+This same inherited line should be checked in steps 4 through 7 too — their own NOTES record a successful `wrangler deploy`, but if that happened to be the *first* deploy for each of those Workers as well, it's possible they only avoided this failure because their secret happened to already be set before anything ever tried to read it a different way than here. Worth a quick confirmation rather than assuming it's step-08-only.
+
+`wrangler deploy` then succeeded: `learn-mcp-step-08` is live at the URL above, with bindings for `DB` (D1 auth), `HYPERDRIVE`/`HYPERDRIVE_ENTERPRISE` (shared and dedicated Neon), `AI` (Workers AI), and `SETTINGS_KV`. `curl /mcp` returns `401` as expected (the endpoint is live and the auth gate is active before any credential is presented).
+
+**Try these in Claude and ChatGPT**, as users of two different companies: a policy question in your own words ("can I give a customer a bigger discount than usual?"), a question the policies don't answer (must abstain, e.g. "what's your return policy on software licenses?"), a product search by meaning (e.g. "something for keeping vaccines cold"), and the same question asked by each company, confirming each gets its own company's numbers back.
+
+## Cross-client testing in Claude and ChatGPT — a real bug found and fixed
+
+Tested live against the deployed server (a test account, `claude-step8-tester@karachifoods.test`, on a company with a 3-line `discounts.md` loaded via `add_policy_document`) in both claude.ai and ChatGPT (added as a custom connector, Settings → Plugins → Add → "Add custom MCP server").
+
+**The abstention threshold was too loose.** `search_sales_policy("do you offer free shipping?")` — a question the 3-line discount policy has nothing to do with — did **not** abstain: it returned all three discount lines as if they were relevant. This was exactly the risk flagged, untested, in "Still to do" above (`ABSTAIN_DISTANCE_THRESHOLD = 0.6`, a placeholder never checked against the real `@cf/baai/bge-m3` model).
+
+To see why, `search_sales_policy`'s text output (`src/index.ts`) was changed to include each match's `distance` (it was already in `structuredContent`, but Claude's chat interface only reads the text `content` block, not the structured result — so the model itself had no way to reason about the raw scores it needed to diagnose this). Redeployed, then re-ran the same two questions live:
+
+| Question | On/off-topic | Best match distance | Worst match distance |
+| --- | --- | --- | --- |
+| "how much can I knock off the price for a regular customer without approval?" | on-topic | 0.336 | 0.431 |
+| "what's the maximum markdown I can give a clearance item?" | on-topic | 0.284 | 0.455 |
+| "do you offer free shipping?" | off-topic | 0.486 | 0.525 |
+| "what are your store hours on weekends?" | off-topic | 0.549 | 0.589 |
+
+On-topic and off-topic distances separate cleanly in the middle (worst on-topic 0.431/0.455 vs. best off-topic 0.486) — the old 0.6 cutoff sat above every one of these matches, so nothing was ever abstained. `ABSTAIN_DISTANCE_THRESHOLD` is now `0.45` (`src/policy-search.ts`), with the real numbers above recorded in a comment next to it. Re-verified live after redeploying: the free-shipping question now abstains in both Claude and ChatGPT, and the discount question still cites all three lines correctly in both.
+
+This is still only one small test document and four probe questions — re-check the cutoff once real policy documents and a broader question set exist (see `evals/retrieval.json`'s `--real` run in "Still to do" above, which would measure this properly instead of four manual probes).
+
+**`find_products`** was also tried live (ChatGPT) with "something for keeping vaccines cold" against the same test company, which has no product catalog loaded — correctly returned `{ abstained: true, matches: [] }` rather than inventing a product.
+
+**ChatGPT connector setup:** Settings → Plugins → Add → "Add custom MCP server" → name, description, server URL (`.../mcp`), Authentication left as `OAuth` → "Create as a plugin" → redirects to this server's own `/consent` page (session already signed in from the Claude.ai test) → Allow. The connector then attaches to a chat via the "+" → tool picker, same as any other ChatGPT connector.

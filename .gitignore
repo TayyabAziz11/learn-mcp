@@ -7,6 +7,10 @@ coverage/
 # Cloudflare Wrangler local state
 .wrangler/
 
+# Generated at test time by vitest.config.ts (a copy of wrangler.jsonc with
+# bindings that have no local simulator, like "ai", stripped out)
+.vitest-wrangler.jsonc
+
 # Secrets: never commit these (your fork is public)
 .dev.vars
 .dev.vars.*

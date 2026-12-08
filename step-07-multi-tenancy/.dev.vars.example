@@ -1,0 +1,17 @@
+BETTER_AUTH_SECRET=replace-with-a-long-random-string
+BETTER_AUTH_URL=http://localhost:8787
+# Direct, non-pooled connection to the step-07 Neon branch, as the
+# project owner. The deployed Worker never uses this var — its tools reach
+# Postgres through the HYPERDRIVE binding (wrangler.jsonc), connecting as
+# the least-privilege app_user role instead. This var is for
+# scripts/migrate.ts and scripts/seed-company.ts only, which run on your own
+# machine and need owner privileges to apply schema migrations.
+# Get it from the Neon console: your project > the step-07 branch > Connect.
+DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
+# Optional: lets users sign in with Google instead of email/password. Leave
+# both blank to skip Google sign-in entirely (the sign-in page just won't
+# show the button) — create these in Google Cloud Console's "APIs & Services
+# > Credentials" (OAuth client ID, type "Web application"), with an
+# authorized redirect URI of <BETTER_AUTH_URL>/api/auth/callback/google.
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=

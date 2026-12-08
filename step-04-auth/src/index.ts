@@ -17,7 +17,7 @@ import { createMcpHandler } from "agents/mcp/server";
 import { McpServer, ResourceNotFoundError, ResourceTemplate } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { requireMcpAuth } from "@better-auth/mcp";
-import { auth, mcpResource } from "./auth";
+import { auth, mcpResource, MISSING_BETTER_AUTH_SECRET } from "./auth";
 import { consentPage, signInPage } from "./pages";
 
 /** The verified facts about who is calling, available to every tool,
@@ -510,6 +510,16 @@ export default {
   // available to every tool, resource and prompt handler via
   // callerStorage.
   fetch(request, env, ctx) {
+    // auth.ts can't tell a genuinely missing BETTER_AUTH_SECRET apart from
+    // one that failed to bind, at module scope, without calling the
+    // randomness API the Workers runtime refuses to run there — so it falls
+    // back to this fixed placeholder instead and leaves the real check to
+    // request time, where failing safe (reject every request) instead of
+    // failing open (sign with a placeholder every reader of this file can
+    // see) is actually possible.
+    if (!env.BETTER_AUTH_SECRET || env.BETTER_AUTH_SECRET === MISSING_BETTER_AUTH_SECRET) {
+      return new Response("Server misconfigured: BETTER_AUTH_SECRET is not set.", { status: 500 });
+    }
     const url = new URL(request.url);
     // These two pages are the application-served half of the OAuth flow
     // (see src/pages.ts and auth.ts's mcp({ loginPage, consentPage })):

@@ -54,10 +54,64 @@ describe("notes toolset", () => {
     );
   });
 
-  it("returns a recoverable error, not a throw, for an unknown note id", async () => {
-    const result = await callTool("get_note", { id: "does-not-exist" });
+  it("returns a recoverable error, not a throw, for a well-formed but unknown note id", async () => {
+    const result = await callTool("get_note", { id: crypto.randomUUID() });
     expect(result.result.isError).toBe(true);
     expect(result.result.content[0].text).toContain("No note found");
+  });
+
+  it("rejects a malformed (non-UUID) note id with a clear validation error", async () => {
+    const result = await callTool("get_note", { id: "does-not-exist" });
+    expect(result.result.isError).toBe(true);
+    expect(result.result.content[0].text).toContain("UUID");
+  });
+
+  it("rejects a whitespace-only customer name on create_note", async () => {
+    const result = await callTool("create_note", { customer: "   ", text: "some text" });
+    expect(result.result.isError).toBe(true);
+  });
+
+  it("rejects a whitespace-only note text on create_note", async () => {
+    const result = await callTool("create_note", { customer: "Karachi Foods", text: "   " });
+    expect(result.result.isError).toBe(true);
+  });
+
+  it("rejects a malformed note id on delete_note", async () => {
+    const result = await callTool("delete_note", { id: "not-a-uuid" });
+    expect(result.result.isError).toBe(true);
+    expect(result.result.content[0].text).toContain("UUID");
+  });
+
+  it("rejects an invalid since date-time on list_notes", async () => {
+    const result = await callTool("list_notes", { since: "not-a-date" });
+    expect(result.result.isError).toBe(true);
+  });
+
+  it("filters list_notes by date range", async () => {
+    const created = await callTool("create_note", {
+      customer: "DateRange Co",
+      text: "a note created now",
+    });
+    const noteId = created.result.structuredContent.note.id;
+
+    // The note we just created has createdAt set to "now". An `until`
+    // far in the past must exclude it; an `until` far in the future
+    // must include it.
+    const excluded = await callTool("list_notes", {
+      customer: "DateRange Co",
+      until: "2000-01-01T00:00:00Z",
+    });
+    expect(
+      excluded.result.structuredContent.notes.some((n: { id: string }) => n.id === noteId),
+    ).toBe(false);
+
+    const included = await callTool("list_notes", {
+      customer: "DateRange Co",
+      until: "2100-01-01T00:00:00Z",
+    });
+    expect(
+      included.result.structuredContent.notes.some((n: { id: string }) => n.id === noteId),
+    ).toBe(true);
   });
 
   it("deletes a note so it no longer appears in list_notes", async () => {
@@ -111,10 +165,17 @@ describe("note resources", () => {
     expect(read.result.contents[0].text).toBe("Lahore Traders: Wants a bulk discount quote.");
   });
 
-  it("returns a resource-not-found error for an unknown note uri", async () => {
+  it("returns a resource-not-found error for a well-formed but unknown note uri", async () => {
+    const read = await callRpc("resources/read", { uri: `note://${crypto.randomUUID()}` });
+    expect(read.error).toBeDefined();
+    expect(read.error.message).toContain("not found");
+  });
+
+  it("returns an invalid-params error for a malformed (non-UUID) note uri", async () => {
     const read = await callRpc("resources/read", { uri: "note://does-not-exist" });
     expect(read.error).toBeDefined();
     expect(read.error.code).toBe(-32602);
+    expect(read.error.message).toContain("UUID");
   });
 });
 
@@ -133,6 +194,24 @@ describe("summarize_notes prompt", () => {
     const result = await callRpc("prompts/get", { name: "summarize_notes", arguments: {} });
     const text = result.result.messages[0].content.text;
     expect(text).toContain("list_notes");
-    expect(text).toContain("no filter");
+    expect(text).toContain("no customer filter");
+  });
+
+  it("includes the date range in the generated instruction when since/until are given", async () => {
+    const result = await callRpc("prompts/get", {
+      name: "summarize_notes",
+      arguments: { since: "2026-11-01T00:00:00Z", until: "2026-11-30T23:59:59Z" },
+    });
+    const text = result.result.messages[0].content.text;
+    expect(text).toContain("2026-11-01T00:00:00Z");
+    expect(text).toContain("2026-11-30T23:59:59Z");
+  });
+
+  it("rejects an invalid date-time argument on summarize_notes", async () => {
+    const result = await callRpc("prompts/get", {
+      name: "summarize_notes",
+      arguments: { since: "not-a-date" },
+    });
+    expect(result.error).toBeDefined();
   });
 });

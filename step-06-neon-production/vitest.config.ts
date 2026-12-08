@@ -7,6 +7,10 @@ export default defineConfig({
     // Runs inside the Workers test runtime (not Node), applying the D1
     // migrations below before index.test.ts's own tests run.
     setupFiles: ["./test/apply-migrations.ts"],
+    // Every test file opens real Postgres connections to Neon; running
+    // files in parallel caused intermittent connection drops under load
+    // (see step 7's vitest.config.ts and TENANCY.md for the same fix).
+    fileParallelism: false,
   },
   plugins: [
     cloudflareTest(async () => {

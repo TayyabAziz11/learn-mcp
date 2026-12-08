@@ -39,17 +39,37 @@ function getNotesKv(): KVNamespace {
 const NOTE_KEY_PREFIX = "note:";
 
 const noteSchema = z.object({
-  id: z.string().describe("The note's id."),
-  customer: z.string().describe("The customer the note is about."),
-  text: z.string().describe("What was discussed or should be remembered."),
+  id: z.string().uuid().describe("The note's id."),
+  customer: z.string().min(1).max(200).describe("The customer the note is about."),
+  text: z.string().min(1).max(2000).describe("What was discussed or should be remembered."),
   createdAt: z.string().describe("When the note was created, as an ISO 8601 timestamp."),
 });
 
 type Note = z.infer<typeof noteSchema>;
 
+// KV stores whatever JSON a `put()` call happened to write — nothing
+// enforces the shape on the way in or out. A TypeScript `as Note` cast on
+// a `kv.get(key, "json")` result only tells the compiler to trust the
+// value; it does nothing at runtime, so a note written by an older
+// version of this server (or corrupted some other way) would still be
+// trusted as a well-formed Note and could crash a caller downstream.
+// Running it through noteSchema's own safeParse at read time instead
+// means a malformed stored value is treated as "not found" rather than
+// silently passed on to a tool's response.
+function parseStoredNote(raw: unknown, key: string): Note | null {
+  if (raw === null) return null;
+  const parsed = noteSchema.safeParse(raw);
+  if (!parsed.success) {
+    console.error(`Stored note at key "${key}" failed validation`, parsed.error.message);
+    return null;
+  }
+  return parsed.data;
+}
+
 async function readNote(id: string): Promise<Note | null> {
-  const stored = await getNotesKv().get(NOTE_KEY_PREFIX + id, "json");
-  return (stored as Note | null) ?? null;
+  const key = NOTE_KEY_PREFIX + id;
+  const stored = await getNotesKv().get(key, "json");
+  return parseStoredNote(stored, key);
 }
 
 /**
@@ -72,14 +92,35 @@ function createServer(): McpServer {
       inputSchema: z.object({
         customer: z
           .string()
-          .min(1)
+          .trim()
+          .min(1, "customer cannot be empty or whitespace-only")
           .max(200)
           .optional()
           .describe(
             "Only return notes for this customer name, e.g. 'Karachi Foods'. Omit to list every note.",
           ),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .optional()
+          .describe("Maximum number of KV keys to scan in this page. Defaults to 50, max 100."),
+        cursor: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "Pass the cursor from a previous list_notes call's structured result to fetch the next page. Omit to start from the beginning.",
+          ),
       }),
-      outputSchema: z.object({ notes: z.array(noteSchema) }),
+      outputSchema: z.object({
+        notes: z.array(noteSchema),
+        cursor: z
+          .string()
+          .optional()
+          .describe("Pass this back as cursor to fetch the next page. Absent when there are no more notes."),
+      }),
       annotations: {
         title: "List customer notes",
         readOnlyHint: true,
@@ -88,21 +129,30 @@ function createServer(): McpServer {
         openWorldHint: false,
       },
     },
-    async ({ customer }) => {
+    async ({ customer, limit, cursor }) => {
       const kv = getNotesKv();
-      // KV's list() enumerates keys by prefix; it does not support a
-      // server-side filter, so for this small notes demo we fetch every
-      // note and filter in memory. KV is eventually consistent (a write
-      // can take up to a minute to reach every region), which is fine
-      // for notes — real business data moves to Postgres from step 5.
-      const listed = await kv.list({ prefix: NOTE_KEY_PREFIX });
+      // KV's own list() is cursor-based and paginated server-side: it
+      // never asks us to enumerate every key in the namespace up front.
+      // Filtering by customer still happens per-page rather than globally
+      // (KV has no server-side filter), so a customer filter combined
+      // with cursor may need more than one page to find a match — that's
+      // a real, documented tradeoff of this small KV-backed demo, not a
+      // bug. Real filtered search moves to Postgres from step 5.
+      const listed = await kv.list({
+        prefix: NOTE_KEY_PREFIX,
+        limit: limit ?? 50,
+        cursor,
+      });
       const notes = (
-        await Promise.all(listed.keys.map((key) => kv.get(key.name, "json")))
+        await Promise.all(
+          listed.keys.map((key) => kv.get(key.name, "json").then((raw) => parseStoredNote(raw, key.name))),
+        )
       ).filter((note): note is Note => note !== null);
       const filtered = customer
         ? notes.filter((note) => note.customer.toLowerCase() === customer.toLowerCase())
         : notes;
       filtered.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      const nextCursor = listed.list_complete ? undefined : listed.cursor;
 
       return {
         content: [
@@ -111,15 +161,23 @@ function createServer(): McpServer {
             text:
               filtered.length === 0
                 ? customer
-                  ? `No notes found for "${customer}".`
-                  : "No notes saved yet."
+                  ? `No notes found for "${customer}" on this page.`
+                  : "No notes on this page."
                 : `${filtered.length} note(s)${customer ? ` for "${customer}"` : ""}:\n` +
                   filtered
                     .map((note) => `- [${note.id}] ${note.customer}: ${note.text}`)
                     .join("\n"),
           },
+          ...(nextCursor
+            ? [
+                {
+                  type: "text" as const,
+                  text: `More notes exist — call list_notes again with cursor "${nextCursor}" to see them.`,
+                },
+              ]
+            : []),
         ],
-        structuredContent: { notes: filtered },
+        structuredContent: { notes: filtered, cursor: nextCursor },
       };
     },
   );
@@ -131,7 +189,10 @@ function createServer(): McpServer {
       description:
         "Get the full text of one saved customer note by its id. Use this after list_notes, once you know which note the user means.",
       inputSchema: z.object({
-        id: z.string().min(1).describe("The note's id, as returned by list_notes or create_note."),
+        id: z
+          .string()
+          .uuid("id must be a valid note id (a UUID), as returned by list_notes or create_note")
+          .describe("The note's id, as returned by list_notes or create_note."),
       }),
       outputSchema: z.object({ note: noteSchema }),
       annotations: {
@@ -176,12 +237,14 @@ function createServer(): McpServer {
       inputSchema: z.object({
         customer: z
           .string()
-          .min(1)
+          .trim()
+          .min(1, "customer cannot be empty or whitespace-only")
           .max(200)
           .describe("The customer's name, e.g. 'Karachi Foods'."),
         text: z
           .string()
-          .min(1)
+          .trim()
+          .min(1, "text cannot be empty or whitespace-only")
           .max(2000)
           .describe(
             "What happened or what to remember, e.g. 'Called Ali, wants a price list on Friday.'",
@@ -223,7 +286,10 @@ function createServer(): McpServer {
       description:
         "Permanently delete a saved note by id. This cannot be undone, so only call it when the user explicitly asks to remove or delete a note — never just because a note looks out of date.",
       inputSchema: z.object({
-        id: z.string().min(1).describe("The note's id to delete, as returned by list_notes."),
+        id: z
+          .string()
+          .uuid("id must be a valid note id (a UUID), as returned by list_notes")
+          .describe("The note's id to delete, as returned by list_notes."),
       }),
       outputSchema: z.object({ id: z.string(), deleted: z.boolean() }),
       annotations: {

@@ -50,10 +50,70 @@ describe("notes toolset", () => {
     );
   });
 
-  it("returns a recoverable error, not a throw, for an unknown note id", async () => {
-    const result = await callTool("get_note", { id: "does-not-exist" });
+  it("returns a recoverable error, not a throw, for a well-formed but unknown note id", async () => {
+    const result = await callTool("get_note", { id: crypto.randomUUID() });
     expect(result.result.isError).toBe(true);
     expect(result.result.content[0].text).toContain("No note found");
+  });
+
+  it("rejects a malformed (non-UUID) note id with a clear validation error", async () => {
+    const result = await callTool("get_note", { id: "does-not-exist" });
+    expect(result.result.isError).toBe(true);
+    expect(result.result.content[0].text).toContain("UUID");
+  });
+
+  it("rejects an empty customer name on create_note", async () => {
+    const result = await callTool("create_note", { customer: "", text: "some text" });
+    expect(result.result.isError).toBe(true);
+  });
+
+  it("rejects a whitespace-only customer name on create_note", async () => {
+    const result = await callTool("create_note", { customer: "   ", text: "some text" });
+    expect(result.result.isError).toBe(true);
+  });
+
+  it("rejects a whitespace-only note text on create_note", async () => {
+    const result = await callTool("create_note", { customer: "Karachi Foods", text: "   " });
+    expect(result.result.isError).toBe(true);
+  });
+
+  it("trims surrounding whitespace from customer and text on create_note", async () => {
+    const created = await callTool("create_note", {
+      customer: "  Trimmed Co  ",
+      text: "  trimmed note  ",
+    });
+    expect(created.result.structuredContent.note.customer).toBe("Trimmed Co");
+    expect(created.result.structuredContent.note.text).toBe("trimmed note");
+  });
+
+  it("rejects a malformed note id on delete_note", async () => {
+    const result = await callTool("delete_note", { id: "not-a-uuid" });
+    expect(result.result.isError).toBe(true);
+    expect(result.result.content[0].text).toContain("UUID");
+  });
+
+  it("paginates list_notes with a cursor when more notes exist than the limit", async () => {
+    const prefix = `Cursor-${crypto.randomUUID()}-`;
+    for (let i = 0; i < 3; i++) {
+      await callTool("create_note", { customer: `${prefix}${i}`, text: `note ${i}` });
+    }
+
+    const firstPage = await callTool("list_notes", { limit: 1 });
+    expect(firstPage.result.structuredContent.notes.length).toBeLessThanOrEqual(1);
+    // With at least 4 notes now in the namespace (3 just created, plus
+    // earlier tests' notes) and a limit of 1, KV must report there's more.
+    expect(typeof firstPage.result.structuredContent.cursor).toBe("string");
+
+    const secondPage = await callTool("list_notes", {
+      limit: 1,
+      cursor: firstPage.result.structuredContent.cursor,
+    });
+    expect(secondPage.result.structuredContent.notes.length).toBeLessThanOrEqual(1);
+  });
+
+  it("rejects a list_notes limit above the maximum", async () => {
+    const result = await callTool("list_notes", { limit: 101 });
+    expect(result.result.isError).toBe(true);
   });
 
   it("deletes a note so it no longer appears in list_notes", async () => {

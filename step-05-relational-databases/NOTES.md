@@ -159,6 +159,12 @@ One operational lesson worth keeping: after redeploying, an *already-open* Claud
 
 Try these same three prompts yourself, in either client, once the `learn-mcp-step-05` connector is added and signed in.
 
+## Security fix: a deploy-blocking bug found in step 8, fixed back here
+
+Found while testing step 8 live in Claude and ChatGPT: `auth.ts`'s `const secret = env.BETTER_AUTH_SECRET || crypto.randomUUID()` fails every real deploy with Cloudflare error 10021 ("Disallowed operation called within global scope... generating random values are not allowed within global scope") — `betterAuth({...})` is built once at module scope, so `secret` has to be ready before any request runs, and the Workers runtime's startup validation evaluates that module-scope code without secrets necessarily bound. Setting `BETTER_AUTH_SECRET` does **not** fix it; the random call itself is what's rejected, regardless of configuration.
+
+Fixed by replacing the random fallback with a fixed, named placeholder (`MISSING_BETTER_AUTH_SECRET`, exported from `auth.ts`) — generating no value, so there's nothing for the runtime to object to — and adding a check at the top of `index.ts`'s `fetch` handler that returns a `500` on every request while that placeholder is still in place, rather than ever signing anything with it. This keeps the original intent (a missing secret must fail *safe*, not fail *open*) while moving the decision to request time, where it's safe to branch on it. Re-typechecked and re-ran the full test suite after the fix (one run hit the already-documented real-Postgres connection-contention flakiness on an unrelated test; a clean re-run passed 24/24) — no regressions from this fix. Redeployed; `curl /mcp` returns `401` as expected.
+
 ## Practice questions
 
 Practice: 1 C, 2 A, 3 D, 4 B, 5 A, 6 C, 7 B, 8 D, 9 A, 10 C — 10/10, answered without AI before checking the key.

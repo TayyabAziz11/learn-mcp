@@ -44,6 +44,12 @@ import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { createAuthorizedUser } from "./test-auth-helpers";
 import { forTenant, openDbClient } from "./db";
+// Imported as raw text (Vite/Vitest's "?raw" suffix) rather than read with
+// node:fs at test time: the Workers test runtime's filesystem shim doesn't
+// resolve a path built from import.meta.url the way Node does, but a raw
+// import is inlined at bundle time and works identically in both runtimes.
+// @ts-expect-error -- no type declaration for the "?raw" module suffix
+import salesQueriesSrc from "./sales-queries.ts?raw";
 
 async function callTool(token: string, name: string, arguments_: Record<string, unknown>) {
   const res = await SELF.fetch(`${env.BETTER_AUTH_URL}/mcp`, {
@@ -145,6 +151,10 @@ describe("app_user: the database-level facts RLS depends on", () => {
 });
 
 describe("data matrix: every new tool, tried against the other company's data", () => {
+  // 60s, not the file's default 30: this test opens real Postgres
+  // connections serially (two seedCompany calls, seven tool round trips,
+  // two cleanups), and the Workers test runtime's socket shim adds real
+  // latency on top of each one — see NOTES.md's "Known flakiness" note.
   it("list_orders, get_sales_summary and create_order never cross the company boundary", async () => {
     const alice = await seedCompany(`matrix-alice-${crypto.randomUUID()}@karachifoods.test`, {
       price: 100,
@@ -204,7 +214,7 @@ describe("data matrix: every new tool, tried against the other company's data", 
       await cleanupCompany(alice.orgId);
       await cleanupCompany(bob.orgId);
     }
-  }, 30000);
+  }, 60000);
 });
 
 describe("query-level org_id check (catches what the data matrix can't)", () => {
@@ -217,11 +227,7 @@ describe("query-level org_id check (catches what the data matrix can't)", () => 
   // text itself, independent of any live database connection or RLS
   // state, and asserts every business-table query names its own org_id
   // filter in code.
-  it("sales-queries.ts's parameterized SQL names org_id in its own WHERE clause, independent of RLS", async () => {
-    const fs = await import("node:fs/promises");
-    const path = await import("node:path");
-    const salesQueriesSrc = await fs.readFile(path.join(import.meta.dirname, "sales-queries.ts"), "utf8");
-
+  it("sales-queries.ts's parameterized SQL names org_id in its own WHERE clause, independent of RLS", () => {
     // Every `sql:`/`normalizedSql:` template in BUSINESS_QUESTIONS and
     // DESIGN_COMPARISONS must reference org_id in its own WHERE clause.
     // (flatSql queries staging.flat_sales, a shared teaching fixture with

@@ -1,0 +1,42 @@
+name: step-08 CI
+
+on:
+  push:
+    paths:
+      - "step-08-semantic-search-pgvector/**"
+  pull_request:
+    paths:
+      - "step-08-semantic-search-pgvector/**"
+
+jobs:
+  test-and-eval:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: step-08-semantic-search-pgvector
+    env:
+      # The real Neon branch's owner connection string and the app_user
+      # connection strings, as repository secrets — never committed. See
+      # this step's .dev.vars.example for what each one is for.
+      DATABASE_URL: ${{ secrets.STEP_08_DATABASE_URL }}
+      BETTER_AUTH_SECRET: ${{ secrets.STEP_08_BETTER_AUTH_SECRET }}
+      BETTER_AUTH_URL: http://localhost:8787
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: ${{ secrets.STEP_08_HYPERDRIVE_CONNECTION_STRING }}
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE: ${{ secrets.STEP_08_HYPERDRIVE_ENTERPRISE_CONNECTION_STRING }}
+      GOOGLE_CLIENT_ID: ""
+      GOOGLE_CLIENT_SECRET: ""
+      # Deliberately NOT set here: CLOUDFLARE_ACCOUNT_ID / WORKERS_AI_API_TOKEN.
+      # Both npm test and npm run eval:retrieval use the deterministic test
+      # embedder (EMBEDDINGS_PROVIDER=test), so CI never calls the real
+      # model and needs no Cloudflare login or API token — see
+      # evals/retrieval.json's "test" baseline comment in
+      # scripts/eval-retrieval.ts for what that does and doesn't catch.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run eval:retrieval

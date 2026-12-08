@@ -40,7 +40,9 @@ function createServer(): McpServer {
       inputSchema: z.object({
         name: z
           .string()
-          .min(1)
+          .trim()
+          .min(1, "name cannot be empty or whitespace-only")
+          .max(100, "name must be 100 characters or fewer")
           .describe("The name of the person to greet."),
       }),
     },
@@ -65,7 +67,9 @@ function createServer(): McpServer {
       inputSchema: z.object({
         timezone: z
           .string()
-          .min(1)
+          .trim()
+          .min(1, "timezone cannot be empty or whitespace-only")
+          .max(100, "timezone must be 100 characters or fewer")
           .optional()
           .describe(
             "An IANA timezone name, e.g. 'Asia/Karachi'. Omit for UTC.",

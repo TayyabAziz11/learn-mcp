@@ -1,0 +1,58 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-07",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-07",
+  "vars": {
+    "BETTER_AUTH_URL": "https://learn-mcp-step-07.tayyablaptop019.workers.dev"
+  },
+  // @modelcontextprotocol/core (a dependency of @modelcontextprotocol/server)
+  // imports the "zod/v4" subpath, while better-auth and our own code import
+  // plain "zod". Both resolve to zod 4.x, but as separate module instances
+  // whose classes (e.g. ZodLazy) aren't recognized by each other, which
+  // crashes the Worker at startup with "ZodLazy is not a constructor".
+  // Aliasing "zod/v4" to "zod" makes esbuild bundle a single shared copy.
+  "alias": {
+    "zod/v4": "zod"
+  },
+  // Per-company settings cache (src/settings.ts), keyed with
+  // tenantKey(ctx, "settings") so two companies never share an entry.
+  "kv_namespaces": [
+    {
+      "binding": "SETTINGS_KV",
+      "id": "d7f2ac93ea99453381f551a4dc06d037"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "learn-mcp-step-07-auth",
+      "database_id": "ba5aec84-e0f3-445f-8d19-64e37a94e5b9"
+    }
+  ],
+  // Points at the step-07 (production) Neon branch, connecting as the
+  // least-privilege app_user role (see db/migrations/0005_app_user_role.sql),
+  // never the branch owner. Query caching is off: Hyperdrive's cache keys on
+  // query text alone, not on the per-transaction app.tenant_id setting a
+  // request sets (see forTenant in src/db.ts), so an identical query string
+  // from two different companies could otherwise return one company's
+  // cached rows to the other (book lesson 19.9).
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "6aa416230d864b56b1b550c63ccec999"
+    },
+    // The enterprise tier's own Neon project (learn-mcp-step-07-enterprise),
+    // with the same numbered migrations in db/migrations/ applied and the
+    // same least-privilege app_user role, so tool code never knows which
+    // tier it is using (src/tenant-router.ts). The binding name here must
+    // match a company's database_binding_name in the tenants table.
+    {
+      "binding": "HYPERDRIVE_ENTERPRISE",
+      "id": "342515a1c91a4349852253362ae95811"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}
