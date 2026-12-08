@@ -39,9 +39,19 @@ import retrievalEvals from "../evals/retrieval.json" with { type: "json" };
 // text, the passage splitter or the threshold, and raise the "real"
 // baseline only after confirming the new number reflects a genuine
 // improvement.
+//
+// foundInTop3's denominator is all 12 questions, but 2 of them are
+// "abstain" cases that can never contribute to its numerator — so 10/12
+// (0.8333...) is the metric's own ceiling, not a shortfall. Measured
+// against the real @cf/baai/bge-m3 model, 2026-12-08: all 10 non-abstain
+// questions found their expected passage in the top 3, and all 12
+// (10 non-abstain + 2 abstain) got the right abstain/don't-abstain call —
+// the maximum this script can report for either metric. An earlier,
+// unmeasured placeholder of `foundInTop3: 1` assumed a ceiling the metric
+// can't reach; this replaces it with what was actually measured.
 const BASELINES = {
   test: { foundInTop3: 0, abstention: 2 / 12 },
-  real: { foundInTop3: 1, abstention: 1 },
+  real: { foundInTop3: 10 / 12, abstention: 1 },
 } as const;
 
 interface Question {
