@@ -1,0 +1,110 @@
+/*
+  Shared base styling for every widget, inlined into each widget's HTML at
+  build time. Honors the host's theme via a `.dark` class toggled from
+  app.getHostContext()?.theme / app.onhostcontextchanged (see each widget's
+  index.tsx) rather than prefers-color-scheme, since the host — not the OS —
+  decides the active theme.
+*/
+:root {
+  --fg: #1a1a1a;
+  --bg: #ffffff;
+  --muted: #666666;
+  --border: #e5e5e5;
+  --accent: #2563eb;
+  --row-hover: #f5f5f5;
+  color-scheme: light;
+}
+
+:root.dark {
+  --fg: #f0f0f0;
+  --bg: #1a1a1a;
+  --muted: #a0a0a0;
+  --border: #333333;
+  --accent: #60a5fa;
+  --row-hover: #262626;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font: 14px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+}
+
+#root {
+  padding: 4px;
+}
+
+/* Shared across widgets: OrdersTable and SalesChart both tabulate rows,
+   OrderForm and OrdersTable's "Load more" both need a button. */
+table.data-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+table.data-table th,
+table.data-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+table.data-table th {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+table.data-table tbody tr:hover {
+  background: var(--row-hover);
+}
+
+table.data-table .num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.btn {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--row-hover);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.error-text {
+  color: #dc2626;
+  font-size: 13px;
+}
