@@ -1,0 +1,99 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-11",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-09",
+  "vars": {
+    "BETTER_AUTH_URL": "https://learn-mcp-step-11.tayyablaptop019.workers.dev",
+    // Set to "test" only by vitest.config.ts's miniflare bindings, to
+    // select the deterministic test embedder (src/embeddings.ts). Left
+    // unset in dev and production, where the real AI binding is used.
+    "EMBEDDINGS_PROVIDER": ""
+  },
+  // @modelcontextprotocol/core (a dependency of @modelcontextprotocol/server)
+  // imports the "zod/v4" subpath, while better-auth and our own code import
+  // plain "zod". Both resolve to zod 4.x, but as separate module instances
+  // whose classes (e.g. ZodLazy) aren't recognized by each other, which
+  // crashes the Worker at startup with "ZodLazy is not a constructor".
+  // Aliasing "zod/v4" to "zod" makes esbuild bundle a single shared copy.
+  "alias": {
+    "zod/v4": "zod"
+  },
+  // Per-company settings cache (src/settings.ts), keyed with
+  // tenantKey(ctx, "settings") so two companies never share an entry.
+  "kv_namespaces": [
+    {
+      "binding": "SETTINGS_KV",
+      "id": "4dbe60cbc0ff415d990e0af733051aed"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "learn-mcp-step-11-auth",
+      "database_id": "dc73d79a-543a-4a74-bbf4-c1294ef4533d"
+    }
+  ],
+  // Points at the step-11 (production) Neon branch, connecting as the
+  // least-privilege app_user role (see db/migrations/0005_app_user_role.sql),
+  // never the branch owner. Query caching is off: Hyperdrive's cache keys on
+  // query text alone, not on the per-transaction app.tenant_id setting a
+  // request sets (see forTenant in src/db.ts), so an identical query string
+  // from two different companies could otherwise return one company's
+  // cached rows to the other (book lesson 19.9).
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "a1b9d8c76abd47209893b6c1d26d0f05"
+    }
+    // HYPERDRIVE_ENTERPRISE is intentionally left out for now: the
+    // Cloudflare account has hit its free-plan limit of 10 Hyperdrive
+    // configs (confirmed via `wrangler hyperdrive list`), so a dedicated
+    // config for learn-mcp-step-11-enterprise couldn't be created without
+    // first deleting an earlier step's config — a decision left to the
+    // account owner (see docs/costs-and-cleanup.md), never made silently
+    // here, since an earlier step may still be live and graded. The
+    // learn-mcp-step-11-enterprise Neon project itself already exists with
+    // every migration through 0011 applied; only the Hyperdrive binding is
+    // missing. Shared-tier companies are unaffected. Once a slot frees up:
+    //   wrangler hyperdrive create learn-mcp-step-11-enterprise \
+    //     --connection-string="<app_user connection string for
+    //     learn-mcp-step-11-enterprise>" --caching-disabled
+    // then add its id back here as a second "HYPERDRIVE_ENTERPRISE" entry.
+  ],
+  // UserState (src/user-state.ts): one object per signed-in user, holding
+  // a draft order and a rate-limit counter. Named with the step 7
+  // tenantObjectName helper (org:<orgId>:user:<userId>), never from tool
+  // input. The SQLite storage backend is the default for new classes and
+  // is what the free plan supports (docs/costs-and-cleanup.md).
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "USER_STATE",
+        "class_name": "UserState"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["UserState"]
+    }
+  ],
+  // Embeds policy passages and product descriptions with @cf/baai/bge-m3
+  // (src/embeddings.ts). Workers AI has no local emulator at all — Wrangler
+  // and @cloudflare/vitest-plugin reject "remote": false outright for it —
+  // so this binding always reaches the real service when actually called.
+  // Tests and CI never call it: they set EMBEDDINGS_PROVIDER=test (see
+  // vitest.config.ts), which selects the deterministic test embedder
+  // instead (src/embeddings.ts) before env.AI.run() is ever reached.
+  // `npm run embed` (which does call the real model) authenticates on its
+  // own, directly against Workers AI's REST API, so it needs no `wrangler
+  // login` either.
+  "ai": {
+    "binding": "AI"
+  },
+  "observability": {
+    "enabled": true
+  }
+}
