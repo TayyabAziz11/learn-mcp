@@ -1,5 +1,22 @@
 Live `/mcp` URL: https://learn-mcp-step-15.hamzakhanlh207.workers.dev/mcp
 
+## Cross-client testing summary
+
+- **Claude (claude.ai):** added as a custom connector ("Stockroom Step 15"),
+  signed in with a fresh test account, subscribed to `order.created` and
+  `sales.threshold_reached`, placed two orders, then called
+  `list_recent_events` and saw both `order.created` events come back.
+  Screenshot: `claude.png`.
+- **ChatGPT:** added as a custom MCP connector the same way, ran the same
+  subscribe → find product/customer → place order → list events flow in one
+  turn, and `list_recent_events` returned 3 `order.created` events with the
+  new order's id and timestamp. No `sales.threshold_reached` event fired —
+  expected, since this test account's orders didn't cross its monthly
+  threshold. Screenshot: `chatgpt.png`.
+- Neither client has native support for the Events extension itself yet (see
+  the client-support note below), so both runs exercised `list_recent_events`
+  as the polling fallback, not a pushed webhook/notification.
+
 ## Design decision: subscriptions and threshold state live per company, not per user
 
 This step's README asks for a choice between two places to store event
@@ -48,8 +65,33 @@ webhook POSTs today by passing `webhookUrl` to `subscribe_to_events`; that's
 this server's own webhook delivery, built for this step, independent of
 whether the *client* speaks the Events extension.)
 
-- [x] Claude screenshot (`claude.png`) and support note — subscribed to `order.created`/`sales.threshold_reached`, placed orders, and `list_recent_events` showed both `order.created` events via the polling fallback (Claude has no native Events-extension support yet, per the client matrix above)
-- [x] ChatGPT screenshot (`chatgpt.png`) and support note — subscribed to both event types, found a company/customer/product, placed an order, and `list_recent_events` returned 3 `order.created` events with the new one's id and timestamp; no `sales.threshold_reached` event yet (threshold not crossed), consistent with the note above (ChatGPT has no native Events-extension support either, so this exercised the `list_recent_events` polling fallback, same as Claude)
-- [ ] Project defence link — still to do
-- [ ] Practice question answers (`Practice: ...`) — not yet attempted
-- [ ] Reflection (what I learned, what was hard, what's next) — not yet written
+## Submission checklist status
+
+- [x] Claude screenshot (`claude.png`) and support note — see "Cross-client testing summary" above
+- [x] ChatGPT screenshot (`chatgpt.png`) and support note — see "Cross-client testing summary" above
+- [x] Tagged `step-15-done` and pushed
+- [ ] Project defence recorded (up to five minutes) and its link added below — still to do
+- [ ] Practice question answers — still to do, on your own, without AI
+- [x] Reflection
+- [ ] Submitted through the form (fork URL, last step completed, live server URL)
+
+## Reflection
+
+**What I learned:** the transactional outbox pattern — writing the event row
+inside the same Postgres transaction as the business write (the order), and
+only enqueueing it for delivery after that transaction commits. That's what
+keeps an `order.created` event from ever existing without the order it
+describes actually existing, even if the queue enqueue itself fails.
+
+**What was hard, and how I got past it:** a serialization bug where
+`created_at` came back as a JS `Date` object instead of a string, because
+`pg` returns `timestamptz` columns as `Date` by default — but the tool's
+output schema expected a string, so it only showed up at runtime, not at
+typecheck time. I got past it by tracing the actual error instead of trusting
+the stack trace, formatting the column with `to_char(...)` in SQL the same
+way the rest of the codebase already did for `order_date`.
+
+**What I'll learn next on my own:** going deeper on the Events/webhook spec
+itself — how other MCP clients are expected to implement push delivery as
+support for the extension rolls out, beyond the polling fallback this step
+relies on today.
