@@ -1,0 +1,185 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-15",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-10",
+  "vars": {
+    "BETTER_AUTH_URL": "https://learn-mcp-step-15.hamzakhanlh207.workers.dev",
+    // Set to "test" only by vitest.config.ts's miniflare bindings, to
+    // select the deterministic test embedder (src/embeddings.ts). Left
+    // unset in dev and production, where the real AI binding is used.
+    "EMBEDDINGS_PROVIDER": ""
+  },
+  // @modelcontextprotocol/core (a dependency of @modelcontextprotocol/server)
+  // imports the "zod/v4" subpath, while better-auth and our own code import
+  // plain "zod". Both resolve to zod 4.x, but as separate module instances
+  // whose classes (e.g. ZodLazy) aren't recognized by each other, which
+  // crashes the Worker at startup with "ZodLazy is not a constructor".
+  // Aliasing "zod/v4" to "zod" makes esbuild bundle a single shared copy.
+  "alias": {
+    "zod/v4": "zod"
+  },
+  // Per-company settings cache (src/settings.ts), keyed with
+  // tenantKey(ctx, "settings") so two companies never share an entry.
+  "kv_namespaces": [
+    {
+      "binding": "SETTINGS_KV",
+      "id": "afa443f6deee4db1ba3567959dbb9319"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "learn-mcp-step-15-auth",
+      "database_id": "f3c4951d-594f-4bca-b78a-f34c11d20f4f"
+    }
+  ],
+  // Points at the step-15 Neon branch, created from step-14's branch in the
+  // same Neon project (and the same separate Cloudflare account,
+  // hamzakhanlh207@gmail.com) that steps 13 and 14 already moved to once the
+  // original account's and project's Free-plan quotas filled up — see
+  // docs/costs-and-cleanup.md's "Neon branch limit". Neither quota is full
+  // on this account/project yet, so no further move was needed here.
+  // Connects as the least-privilege app_user
+  // role (see db/migrations/0005_app_user_role.sql), never the branch
+  // owner. Query caching is off: Hyperdrive's cache keys on query text
+  // alone, not on the per-transaction app.tenant_id setting a request sets
+  // (see forTenant in src/db.ts), so an identical query string from two
+  // different companies could otherwise return one company's cached rows
+  // to the other (book lesson 19.9).
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "a9e7d6aa20354dcd83eec53432ea3662"
+    }
+    // HYPERDRIVE_ENTERPRISE is left out here too, continuing the same gap
+    // steps 11 through 14 already had (company-tools.test.ts's
+    // enterprise-tier smoke test stays .skip'd) — this step's own feature
+    // (Events) adds nothing to the tenant-router/enterprise-tier code path,
+    // so standing up a second Neon project and Hyperdrive config for it is
+    // out of scope here, not blocked by quota this time.
+  ],
+  // Bulk order imports (src/import.ts): a tool sends CSV rows as batches of
+  // messages, and the same Worker consumes them in the background. The
+  // step number is in the queue name so a later step's copy of this config
+  // never takes this step's messages (a queue has exactly one consumer).
+  "queues": {
+    "producers": [
+      {
+        "queue": "learn-mcp-step-15-order-imports",
+        "binding": "ORDER_IMPORTS"
+      },
+      // Event delivery (src/events.ts): create_order and submit_draft
+      // enqueue a {envelope, eventId} pointer here once their own
+      // transaction has committed the outbox row, so a slow webhook
+      // subscriber never makes a tool call wait (this step's README,
+      // practice question 3).
+      {
+        "queue": "learn-mcp-step-15-events",
+        "binding": "EVENTS"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "learn-mcp-step-15-order-imports",
+        // Keeps batches small enough that one failing row's retry doesn't
+        // hold up 100 good ones, while still cutting down database round
+        // trips versus one message per row.
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 3,
+        "dead_letter_queue": "learn-mcp-step-15-order-imports-dlq"
+      },
+      {
+        "queue": "learn-mcp-step-15-order-imports-dlq",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        // No retries or further dead-letter queue for the DLQ consumer
+        // itself: it only records "ran out of retries" against each
+        // message's rows and must always succeed, never loop.
+        "max_retries": 0
+      },
+      {
+        "queue": "learn-mcp-step-15-events",
+        // One message at a time: each one may make several webhook
+        // requests (one per subscriber), so a small batch keeps any one
+        // slow subscriber from holding up many other events' delivery.
+        "max_batch_size": 1,
+        "max_batch_timeout": 5,
+        "max_retries": 3,
+        "dead_letter_queue": "learn-mcp-step-15-events-dlq"
+      },
+      {
+        "queue": "learn-mcp-step-15-events-dlq",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        // Same reasoning as the order-imports DLQ consumer above: this
+        // one only logs that delivery ran out of retries, and must always
+        // succeed. The event itself is untouched in the outbox either
+        // way — list_recent_events still returns it.
+        "max_retries": 0
+      }
+    ]
+  },
+  // UserState (src/user-state.ts): one object per signed-in user, holding
+  // a draft order and a rate-limit counter. Named with the step 7
+  // tenantObjectName helper (org:<orgId>:user:<userId>), never from tool
+  // input. The SQLite storage backend is the default for new classes and
+  // is what the free plan supports (docs/costs-and-cleanup.md).
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "USER_STATE",
+        "class_name": "UserState"
+      },
+      // CompanyEvents (src/company-events.ts): one object per company
+      // (named "org:<orgId>" by tenantCompanyObjectName, src/tenant.ts),
+      // holding every member's event subscription — see that file's
+      // module comment for why this is per-company, not per-user.
+      {
+        "name": "COMPANY_EVENTS",
+        "class_name": "CompanyEvents"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["UserState"]
+    },
+    // A later migration tag, never a second entry under "v1": Durable
+    // Object migrations are append-only once deployed (book lesson 17.4).
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["CompanyEvents"]
+    }
+  ],
+  // Embeds policy passages and product descriptions with @cf/baai/bge-m3
+  // (src/embeddings.ts). Workers AI has no local emulator at all — Wrangler
+  // and @cloudflare/vitest-plugin reject "remote": false outright for it —
+  // so this binding always reaches the real service when actually called.
+  // Tests and CI never call it: they set EMBEDDINGS_PROVIDER=test (see
+  // vitest.config.ts), which selects the deterministic test embedder
+  // instead (src/embeddings.ts) before env.AI.run() is ever reached.
+  // `npm run embed` (which does call the real model) authenticates on its
+  // own, directly against Workers AI's REST API, so it needs no `wrangler
+  // login` either.
+  "ai": {
+    "binding": "AI"
+  },
+  // generate_sales_report (src/sales-report-workflow.ts), driven by
+  // start_sales_report / get_report_status / approve_report. The step
+  // number is in the Workflow's name for the same reason it's in the
+  // queue names above: so a later step's copy of this config is never
+  // mistaken for this step's own running instances.
+  "workflows": [
+    {
+      "name": "learn-mcp-step-15-sales-report",
+      "binding": "SALES_REPORT_WORKFLOW",
+      "class_name": "GenerateSalesReportWorkflow"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}
