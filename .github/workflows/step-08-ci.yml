@@ -37,6 +37,24 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      # `wrangler types` (run by `npm run typecheck`) infers the extra
+      # string-typed Env properties below (DATABASE_URL, BETTER_AUTH_SECRET,
+      # GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET) from a literal .dev.vars file
+      # on disk — it never looks at the job's own `env:` above, which only
+      # reaches the shell running each step. Without this file, tsc fails
+      # with "Property 'DATABASE_URL' does not exist on type 'Env'" (and the
+      # same for the other three) on every file that references them.
+      - name: Write .dev.vars (so wrangler types sees these as Env properties)
+        run: |
+          cat > .dev.vars <<EOF
+          DATABASE_URL=${{ secrets.STEP_08_DATABASE_URL }}
+          BETTER_AUTH_SECRET=${{ secrets.STEP_08_BETTER_AUTH_SECRET }}
+          BETTER_AUTH_URL=http://localhost:8787
+          GOOGLE_CLIENT_ID=
+          GOOGLE_CLIENT_SECRET=
+          CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=${{ secrets.STEP_08_HYPERDRIVE_CONNECTION_STRING }}
+          CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE=${{ secrets.STEP_08_HYPERDRIVE_ENTERPRISE_CONNECTION_STRING }}
+          EOF
       - run: npm run typecheck
       - run: npm test
       - run: npm run eval:retrieval
