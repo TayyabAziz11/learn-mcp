@@ -1,0 +1,144 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-14",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-10",
+  "vars": {
+    "BETTER_AUTH_URL": "https://learn-mcp-step-14.hamzakhanlh207.workers.dev",
+    // Set to "test" only by vitest.config.ts's miniflare bindings, to
+    // select the deterministic test embedder (src/embeddings.ts). Left
+    // unset in dev and production, where the real AI binding is used.
+    "EMBEDDINGS_PROVIDER": ""
+  },
+  // @modelcontextprotocol/core (a dependency of @modelcontextprotocol/server)
+  // imports the "zod/v4" subpath, while better-auth and our own code import
+  // plain "zod". Both resolve to zod 4.x, but as separate module instances
+  // whose classes (e.g. ZodLazy) aren't recognized by each other, which
+  // crashes the Worker at startup with "ZodLazy is not a constructor".
+  // Aliasing "zod/v4" to "zod" makes esbuild bundle a single shared copy.
+  "alias": {
+    "zod/v4": "zod"
+  },
+  // Per-company settings cache (src/settings.ts), keyed with
+  // tenantKey(ctx, "settings") so two companies never share an entry.
+  "kv_namespaces": [
+    {
+      "binding": "SETTINGS_KV",
+      "id": "934ada3c5dbc4e78b0fbf29d8fbd0272"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "learn-mcp-step-14-auth",
+      "database_id": "0d1abebe-b225-4ca4-a0ec-3f7d838669cf"
+    }
+  ],
+  // Points at the step-14 Neon branch, in its own brand-new Neon project
+  // (not a branch of the earlier steps' shared project: that project's
+  // Free-plan branch limit of 10 was already full at step-12, and none of
+  // those steps' branches had been graded yet, so none could be deleted to
+  // make room — see docs/costs-and-cleanup.md's "Neon branch limit"). This
+  // step also deploys under its own, separate Cloudflare account
+  // (hamzakhanlh207@gmail.com) for the same reason, one level up: that
+  // account's Free-plan Hyperdrive quota (10 configs) was also already full
+  // across steps 7 through 12. Connects as the least-privilege app_user
+  // role (see db/migrations/0005_app_user_role.sql), never the branch
+  // owner. Query caching is off: Hyperdrive's cache keys on query text
+  // alone, not on the per-transaction app.tenant_id setting a request sets
+  // (see forTenant in src/db.ts), so an identical query string from two
+  // different companies could otherwise return one company's cached rows
+  // to the other (book lesson 19.9).
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "c04bce7d502242f6ba8be45182d5651c"
+    }
+    // HYPERDRIVE_ENTERPRISE is left out here too, continuing the same gap
+    // steps 11 and 12 already had (company-tools.test.ts's enterprise-tier
+    // smoke test stays .skip'd) — this step's own feature (Workflows) adds
+    // nothing to the tenant-router/enterprise-tier code path, so standing
+    // up a second Neon project and Hyperdrive config for it is out of scope
+    // here, not blocked by quota this time.
+  ],
+  // Bulk order imports (src/import.ts): a tool sends CSV rows as batches of
+  // messages, and the same Worker consumes them in the background. The
+  // step number is in the queue name so a later step's copy of this config
+  // never takes this step's messages (a queue has exactly one consumer).
+  "queues": {
+    "producers": [
+      {
+        "queue": "learn-mcp-step-14-order-imports",
+        "binding": "ORDER_IMPORTS"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "learn-mcp-step-14-order-imports",
+        // Keeps batches small enough that one failing row's retry doesn't
+        // hold up 100 good ones, while still cutting down database round
+        // trips versus one message per row.
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 3,
+        "dead_letter_queue": "learn-mcp-step-14-order-imports-dlq"
+      },
+      {
+        "queue": "learn-mcp-step-14-order-imports-dlq",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        // No retries or further dead-letter queue for the DLQ consumer
+        // itself: it only records "ran out of retries" against each
+        // message's rows and must always succeed, never loop.
+        "max_retries": 0
+      }
+    ]
+  },
+  // UserState (src/user-state.ts): one object per signed-in user, holding
+  // a draft order and a rate-limit counter. Named with the step 7
+  // tenantObjectName helper (org:<orgId>:user:<userId>), never from tool
+  // input. The SQLite storage backend is the default for new classes and
+  // is what the free plan supports (docs/costs-and-cleanup.md).
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "USER_STATE",
+        "class_name": "UserState"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["UserState"]
+    }
+  ],
+  // Embeds policy passages and product descriptions with @cf/baai/bge-m3
+  // (src/embeddings.ts). Workers AI has no local emulator at all — Wrangler
+  // and @cloudflare/vitest-plugin reject "remote": false outright for it —
+  // so this binding always reaches the real service when actually called.
+  // Tests and CI never call it: they set EMBEDDINGS_PROVIDER=test (see
+  // vitest.config.ts), which selects the deterministic test embedder
+  // instead (src/embeddings.ts) before env.AI.run() is ever reached.
+  // `npm run embed` (which does call the real model) authenticates on its
+  // own, directly against Workers AI's REST API, so it needs no `wrangler
+  // login` either.
+  "ai": {
+    "binding": "AI"
+  },
+  // generate_sales_report (src/sales-report-workflow.ts), driven by
+  // start_sales_report / get_report_status / approve_report. The step
+  // number is in the Workflow's name for the same reason it's in the
+  // queue names above: so a later step's copy of this config is never
+  // mistaken for this step's own running instances.
+  "workflows": [
+    {
+      "name": "learn-mcp-step-14-sales-report",
+      "binding": "SALES_REPORT_WORKFLOW",
+      "class_name": "GenerateSalesReportWorkflow"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}

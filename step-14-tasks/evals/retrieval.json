@@ -1,0 +1,60 @@
+{
+  "companies": {
+    "a": {
+      "questions": [
+        {
+          "question": "What discount can a sales rep approve without getting manager approval?",
+          "expected": { "documentId": "discounts.md", "line": 1 }
+        },
+        {
+          "question": "How long do I have to return something I haven't opened yet?",
+          "expected": { "documentId": "returns.md", "line": 1 }
+        },
+        {
+          "question": "How much credit can a net-30 customer have outstanding at once?",
+          "expected": { "documentId": "credit-terms.md", "line": 3 }
+        },
+        {
+          "question": "What happens if a product arrives broken?",
+          "expected": { "documentId": "returns.md", "line": 4 }
+        },
+        {
+          "question": "Can I combine a discount with a coupon code?",
+          "expected": { "documentId": "discounts.md", "line": 4 }
+        },
+        {
+          "question": "What shipping carrier do you use for international orders?",
+          "expected": "abstain"
+        }
+      ]
+    },
+    "b": {
+      "questions": [
+        {
+          "question": "What's the most a sales rep can discount without manager sign-off?",
+          "expected": { "documentId": "discounts.md", "line": 1 }
+        },
+        {
+          "question": "How many days do I have to return an unopened item?",
+          "expected": { "documentId": "returns.md", "line": 1 }
+        },
+        {
+          "question": "What's the net-15 credit limit for one customer?",
+          "expected": { "documentId": "credit-terms.md", "line": 3 }
+        },
+        {
+          "question": "Can I get a cash refund for a return?",
+          "expected": { "documentId": "returns.md", "line": 5 }
+        },
+        {
+          "question": "How many on-time orders before a customer can apply for payment terms?",
+          "expected": { "documentId": "credit-terms.md", "line": 2 }
+        },
+        {
+          "question": "Do you offer gift wrapping?",
+          "expected": "abstain"
+        }
+      ]
+    }
+  }
+}
