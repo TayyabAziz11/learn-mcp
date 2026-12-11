@@ -1,0 +1,72 @@
+name: step-17 CI
+
+on:
+  push:
+    paths:
+      - "step-17-testing-and-observability/**"
+  pull_request:
+    paths:
+      - "step-17-testing-and-observability/**"
+
+jobs:
+  test-and-check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: step-17-testing-and-observability
+    env:
+      # The step-17 Neon branch's app_user connection string (twice — once
+      # for each Hyperdrive binding this step declares; HYPERDRIVE_ENTERPRISE
+      # is unused by this step but @cloudflare/vitest-plugin still expects a
+      # value for it) and the owner connection string, as repository
+      # secrets — never committed. See this step's .dev.vars.example for
+      # what each one is for.
+      DATABASE_URL: ${{ secrets.STEP_17_DATABASE_URL }}
+      BETTER_AUTH_SECRET: ${{ secrets.STEP_17_BETTER_AUTH_SECRET }}
+      BETTER_AUTH_URL: http://localhost:8787
+      CONFIRMATION_SEAL_KEY: ${{ secrets.STEP_17_CONFIRMATION_SEAL_KEY }}
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: ${{ secrets.STEP_17_HYPERDRIVE_CONNECTION_STRING }}
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE: ${{ secrets.STEP_17_HYPERDRIVE_CONNECTION_STRING }}
+      GOOGLE_CLIENT_ID: ""
+      GOOGLE_CLIENT_SECRET: ""
+      # Deliberately NOT set here: CLOUDFLARE_ACCOUNT_ID / WORKERS_AI_API_TOKEN
+      # and ANTHROPIC_API_KEY. Tests set EMBEDDINGS_PROVIDER=test
+      # (vitest.config.ts) so they never call the real embedding model, and
+      # this workflow never runs scripts/eval-tools.ts (it needs a deployed
+      # staging server and spends Anthropic API credits — see this step's
+      # README's build prompt 4 and evals/results.md) — so neither needs a
+      # token here, and CI never reaches either.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      # `wrangler types` (run by `npm run typecheck`) infers the extra
+      # string-typed Env properties below from a literal .dev.vars file on
+      # disk — it never looks at the job's own `env:` above, which only
+      # reaches the shell running each step. Without this file, tsc fails
+      # with "Property '...' does not exist on type 'Env'" on every file
+      # that references one of these vars.
+      - name: Write .dev.vars (so wrangler types sees these as Env properties)
+        run: |
+          cat > .dev.vars <<EOF
+          DATABASE_URL=${{ secrets.STEP_17_DATABASE_URL }}
+          BETTER_AUTH_SECRET=${{ secrets.STEP_17_BETTER_AUTH_SECRET }}
+          BETTER_AUTH_URL=http://localhost:8787
+          CONFIRMATION_SEAL_KEY=${{ secrets.STEP_17_CONFIRMATION_SEAL_KEY }}
+          GOOGLE_CLIENT_ID=
+          GOOGLE_CLIENT_SECRET=
+          CLOUDFLARE_ACCOUNT_ID=
+          WORKERS_AI_API_TOKEN=
+          CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=${{ secrets.STEP_17_HYPERDRIVE_CONNECTION_STRING }}
+          CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE=${{ secrets.STEP_17_HYPERDRIVE_CONNECTION_STRING }}
+          EOF
+      - run: npm run typecheck
+      - run: npm test
+      # Step 17, build prompt 6: every push is checked against
+      # ARCHITECTURE.md's rules, not just tested for behavior. See
+      # scripts/check-architecture.sh's own top comment for what this
+      # check can and can't catch.
+      - name: Check architecture boundaries
+        run: bash scripts/check-architecture.sh

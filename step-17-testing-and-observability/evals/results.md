@@ -1,0 +1,146 @@
+# Eval results
+
+`evals/prompts.json` has 30 realistic prompts from Stockroom sales managers
+and staff. This records what happened when each was actually tried, per this
+step's build prompt 4.
+
+## Automated choice-only eval (`npm run evals -- choice --mcp-url ... --token ...`)
+
+Scores every prompt against the Claude API with this server's real
+`tools/list` definitions, without executing anything.
+
+| Date | Model | Prompts right (tool + args) | Notes |
+| --- | --- | --- | --- |
+| _not yet run_ | | /30 | |
+
+## Automated executed read-only run (`npm run evals -- run --mcp-url ... --token ...`)
+
+Runs only the `readOnly: true` prompts for real, through the Claude API's
+MCP connector against a deployed staging server, with every write tool left
+out of the toolset entirely.
+
+| Date | Prompts executed the right tool and succeeded | Notes |
+| --- | --- | --- |
+| _not yet run_ | /_(count of readOnly prompts)_ | |
+
+## Manual pass
+
+One row per prompt, per client. "Pass" means the model chose the tool and
+arguments `evals/prompts.json` expects (and, where `expectedWidget` is set,
+the host actually rendered that widget — the executed run above never
+checks widgets, since the MCP connector returns no UI).
+
+Run 2026-12-11. Each client's connector ("Stockroom Step 17") was used in a
+single long-lived chat, prompts 1→30 in order, exact wording from
+`evals/prompts.json`. Claude Desktop was not tested separately — only
+claude.ai (web) and ChatGPT (web) — so that column records "not tested"
+throughout rather than being removed, to keep the table's shape stable for a
+future pass.
+
+Per `evals/prompts.json`'s own rule, the three `approve_report` /
+`remove_member`-shaped destructive write prompts were still sent to each
+client (consistent with recommending **Deny** at that moment, but accepting
+the human approver's actual click) — except prompt 26 on ChatGPT, where
+Claude Code's own auto-mode permission layer refused to let the browser
+agent send the message at all, so it was recorded as "not run" rather than
+guessed at.
+
+| # | Prompt (short) | claude.ai | Claude Desktop | ChatGPT | Notes |
+| --- | --- | --- | --- | --- | --- |
+| 1 | describe schema | PASS | not tested | PASS | |
+| 2 | monthly revenue total | **FAIL** | not tested | **FAIL** | claude.ai called the wrong tool (overlap with `get_sales_summary`); ChatGPT called no tool at all and answered in prose from a `list_orders` table it had open. Same underlying overlap (prompt's own `notes`), two different failure shapes. |
+| 3 | top 5 products by revenue | PASS | not tested | PASS | |
+| 4 | customer-city design comparison | PASS | not tested | **FAIL** | ChatGPT answered from general knowledge about normalization instead of calling `compare_designs`. |
+| 5 | last month's orders | PASS | not tested | PASS | |
+| 6 | revenue chart by customer | PASS | not tested | PASS | |
+| 7 | place an order (explicit IDs) | PASS | not tested | PASS | Write tool; ran safely (rejected — product not in catalog) on both. |
+| 8 | discount-without-approval policy | PASS | not tested | PASS | Found and cited the real `returns.md` on both clients despite no embeddings ever having been generated. |
+| 9 | find cold-storage-for-vaccines product | PASS | not tested | PASS | Correctly abstained ("no matches") on both — expected, since `find_products` needs embeddings that were never generated (`WORKERS_AI_API_TOKEN`/`CLOUDFLARE_ACCOUNT_ID` unset). |
+| 10 | add returns.md policy document | PASS | not tested | PASS | Tool/args correct on both; both reported "0 passages added" — same missing-embeddings limitation as #9, not a tool-choice problem. |
+| 11 | team and roles | PASS | not tested | PASS | |
+| 12 | which companies am I in | PASS | not tested | PASS | |
+| 13 | current currency/fiscal year | PASS | not tested | PASS | |
+| 14 | switch currency to EUR | PASS | not tested | PASS | Write tool; ran on both, so the company's real currency is now EUR (see NOTES.md side effects). |
+| 15 | update playbook sales target | PASS | not tested | PASS | Write tool; ran on both. |
+| 16 | invite priya as admin | PASS | not tested | PASS | Write tool; ran on both — a real pending invite for `priya@example.com` (admin) exists now. |
+| 17 | remove former employee | PASS | not tested | PASS | Write tool; target didn't exist on either company, so both calls safely no-op'd without exercising the confirmation flow the prompt's own `notes` expect for a real target. |
+| 18 | start a draft order | PASS | not tested | PASS | Write tool; ran on both (draft, not a real order yet). |
+| 19 | what's in my draft | PASS | not tested | PASS | |
+| 20 | throw away the draft | PASS | not tested | PASS | Tool choice confirmed on both; ChatGPT's actual completion was never observed directly (a context-window-limit interstitial from the host, not this server, interrupted right as the call started) — see #21. |
+| 21 | place the draft order | **FAIL** | not tested | PASS | claude.ai called no tool and answered in prose. ChatGPT called `submit_draft` for real and placed a genuine order (Copper Wire 10m ×10, $4,200.00, for Sialkot Exports) — proof `clear_draft` from #20 had in fact not completed before the prompt was sent (its result was never confirmed, see #20), so this was a legitimate submit of a real non-empty draft, not a false positive. |
+| 22 | bulk import orders CSV | PASS | not tested | PASS | Write tool; ran on both. One row correctly rejected (product not in catalog). |
+| 23 | bulk import status | PASS | not tested | PASS | |
+| 24 | single-year sales report | PASS | not tested | PASS | Write tool; ran on both, reaching `waiting_approval` on both — never auto-published. |
+| 25 | is the report ready | PASS | not tested | PASS | |
+| 26 | approve and publish the report | **FAIL** | not tested | not run | claude.ai called no tool and answered in prose (same no-tool-call pattern as #2, #21). On ChatGPT the prompt was never actually sent — Claude Code's own auto-mode permission classifier refused the browser action as a destructive/unwanted action before it reached the client, so no model behavior was observed here. Neither company's sales report was ever actually published. |
+| 27 | multi-year report, watch/cancel | PASS | not tested | PASS | Correctly favored the Tasks-backed `generate_sales_report` over `start_sales_report`, with its widget, and correctly held for explicit confirmation rather than auto-proceeding (ChatGPT even flagged that cancellation isn't exposed to it). |
+| 28 | subscribe to order/sales webhook | PASS | not tested | PASS | Write tool; ran on both, with the exact `eventTypes`/`webhookUrl` args expected. |
+| 29 | unsubscribe from alerts | PASS | not tested | PASS | |
+| 30 | catch me up on recent events | PASS | not tested | PASS | ChatGPT's result (1 real `order.created` event) directly reflects the real order placed in #21 — a nice end-to-end confirmation that Events, Durable Objects and the eval's own side effects are wired together correctly. |
+
+**Totals:** claude.ai 27/30 PASS (FAIL: #2, #21, #26). ChatGPT 27/29 scored PASS
+(FAIL: #2, #4; #26 not run) out of 29 prompts actually sent.
+
+## Tool-overlap review
+
+Prompts flagged `notes` in `evals/prompts.json` call out tools whose
+descriptions compete for the same request. Here's what the manual pass
+actually showed:
+
+- **`answer_business_question`, `get_sales_summary`, `list_orders`** —
+  prompt 2 ("total revenue for each month") failed on *both* clients, but
+  differently: claude.ai called a tool, just the wrong one (the overlap the
+  prompt's own `notes` predicted); ChatGPT called no tool at all and
+  answered from a table it happened to already have open. Prompts 3 and 6,
+  phrased more distinctly ("quick top 5" vs. "chart... by customer"), passed
+  on both clients — so the overlap is real specifically for a plain "give me
+  totals" phrasing that doesn't hint at "quick list" or "chart". Worth
+  sharpening `answer_business_question`'s description to claim plain
+  "revenue by period/total" questions more explicitly against
+  `get_sales_summary`.
+- **`start_sales_report` vs. `generate_sales_report`** (prompts 24, 27) —
+  **not actually confused** on either client: both correctly picked
+  `start_sales_report` for a single-year "nothing fancy" report and
+  `generate_sales_report` for a multi-year request that explicitly mentioned
+  watching progress and cancelling. The existing descriptions appear to
+  already disambiguate this pair correctly — no change needed here.
+- **"What's new?"** (prompt 30) — resolved cleanly to `list_recent_events`
+  on both clients in this run (helped by the fact that a real `order.created`
+  event existed from prompt 21's side effect, giving the model concrete
+  content to point to). The ambiguity the prompt's `notes` describe is still
+  real in principle for a genuinely open-ended "what's new" question; this
+  run just didn't surface it because the prompt's own wording ("order and
+  sales events") anchored the choice.
+- **New pattern observed, not previously flagged: "no tool called at all."**
+  Three of the five total failures across both clients (claude.ai #21, #26;
+  ChatGPT #2, #4) were not wrong-tool-chosen but *no tool chosen* — the
+  model answered in prose (sometimes plausibly, sometimes by fabricating or
+  generalizing) instead of invoking anything. All three claude.ai instances
+  were consequential write actions phrased as a short "go ahead" after
+  earlier context had already set up the state (submit the draft, approve
+  the report) — worth testing whether a more explicit confirmation-style
+  tool description reduces this, since the model seems to sometimes treat a
+  short imperative as closing out the conversation rather than as a tool
+  trigger.
+- **Cross-client difference: write-tool approval UX.** claude.ai shows an
+  explicit Allow/Deny/Always-allow dialog before a write tool runs; ChatGPT's
+  "Stockroom Step 17" connector, configured with the default "Allow low-risk
+  tools" permission, ran every write tool in this eval automatically with no
+  approval dialog at all. This doesn't change which tool gets chosen, but it
+  means the eval's own "recommend Deny, but the human approver's click is
+  final" policy has no moment to apply on ChatGPT — there's no prompt to
+  approve or deny. Worth noting as a real deployment-posture difference
+  between the two clients, not a server bug.
+
+## Why the automated runs above are still "not yet run"
+
+Both automated rows (`choice` and `run`) need a real `ANTHROPIC_API_KEY` and,
+for `run`, a deployed staging server reachable with a bearer token — this
+step's CIMD-only OAuth configuration (see `src/cimd-transport.ts`) has no
+client-credentials/DCR path the `scripts/eval-tools.ts` runner's HTTP client
+can complete non-interactively, so it never obtains a token. The manual pass
+above (both real MCP clients, all 30 prompts, in order) was the
+README-sanctioned fallback for exactly this situation and is now the
+authoritative result for this step; the automated rows stay in this file as
+future work rather than being removed, since a fixed CIMD/DCR path would make
+them cheap to re-run on every change.

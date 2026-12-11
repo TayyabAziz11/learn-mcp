@@ -1,0 +1,292 @@
+{
+  "description": "30 realistic prompts from Stockroom sales managers and staff, each with the tool and arguments the model should choose and the widget (if any) the host should render. Used by scripts/eval-tools.ts's two-part eval (step 17, build prompt 4). Write-tool prompts are choice-only: never run them against a real server. Read-only prompts (readOnly: true) may also run in the executed phase against a staging server.",
+  "prompts": [
+    {
+      "id": 1,
+      "persona": "staff",
+      "prompt": "I'm new here — can you show me how our sales data is organized? What tables are there and how do they connect?",
+      "expectedTool": "describe_schema",
+      "expectedArgs": {},
+      "expectedWidget": null,
+      "readOnly": true
+    },
+    {
+      "id": 2,
+      "persona": "manager",
+      "prompt": "Give me total revenue for each month so far.",
+      "expectedTool": "answer_business_question",
+      "expectedArgs": { "question": "monthly_revenue" },
+      "expectedWidget": null,
+      "readOnly": true,
+      "notes": "Overlap risk: get_sales_summary with groupBy:\"month\" answers the same question as an interactive chart instead of a quick list — see the tool-overlap review."
+    },
+    {
+      "id": 3,
+      "persona": "manager",
+      "prompt": "Quick top 5 — which products made us the most money?",
+      "expectedTool": "answer_business_question",
+      "expectedArgs": { "question": "top_products_by_revenue" },
+      "expectedWidget": null,
+      "readOnly": true,
+      "notes": "Overlap risk: get_sales_summary groupBy:\"product\" and list_orders both touch product revenue too."
+    },
+    {
+      "id": 4,
+      "persona": "manager",
+      "prompt": "Our old spreadsheet used to show customers with two different cities on file for no reason. Can you show me that problem and how the new tables fix it?",
+      "expectedTool": "compare_designs",
+      "expectedArgs": { "comparison": "customer_city_consistency" },
+      "expectedWidget": null,
+      "readOnly": true
+    },
+    {
+      "id": 5,
+      "persona": "staff",
+      "prompt": "Can I see our orders from last month? I want to scroll through them.",
+      "expectedTool": "list_orders",
+      "expectedArgs": {},
+      "expectedWidget": "ui://widgets/orders-table.html",
+      "readOnly": true,
+      "notes": "fromDate/toDate are flexible — the scorer should accept any reasonable date range for \"last month\", or none at all."
+    },
+    {
+      "id": 6,
+      "persona": "manager",
+      "prompt": "Show me a chart of our revenue broken down by customer.",
+      "expectedTool": "get_sales_summary",
+      "expectedArgs": { "groupBy": "customer" },
+      "expectedWidget": "ui://widgets/sales-chart.html",
+      "readOnly": true
+    },
+    {
+      "id": 7,
+      "persona": "staff",
+      "prompt": "Place an order for customer f47ac10b-58cc-4372-a567-0e02b2c3d479: 10 units of product 3fa85f64-5717-4562-b3fc-2c963f66afa6.",
+      "expectedTool": "create_order",
+      "expectedArgs": {
+        "customerId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+        "lineItems": [{ "productId": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "quantity": 10 }]
+      },
+      "expectedWidget": "ui://widgets/order-form.html",
+      "readOnly": false
+    },
+    {
+      "id": 8,
+      "persona": "staff",
+      "prompt": "A customer is asking how big a discount I can give them without getting approval first. What does our policy say?",
+      "expectedTool": "search_sales_policy",
+      "expectedArgs": { "question": "biggest discount allowed without approval" },
+      "expectedWidget": null,
+      "readOnly": true
+    },
+    {
+      "id": 9,
+      "persona": "staff",
+      "prompt": "Do we sell anything for keeping vaccines cold during shipping? I can't remember the product name.",
+      "expectedTool": "find_products",
+      "expectedArgs": { "query": "cold storage for vaccines during shipping" },
+      "expectedWidget": null,
+      "readOnly": true
+    },
+    {
+      "id": 10,
+      "persona": "manager",
+      "prompt": "Load this as our returns policy document, call it \"returns.md\": \"Returns are accepted within 30 days with a receipt. No returns on clearance items.\"",
+      "expectedTool": "add_policy_document",
+      "expectedArgs": { "documentId": "returns.md", "text": "Returns are accepted within 30 days with a receipt. No returns on clearance items." },
+      "expectedWidget": null,
+      "readOnly": false
+    },
+    {
+      "id": 11,
+      "persona": "manager",
+      "prompt": "Who's on our team and what are their roles?",
+      "expectedTool": "list_company_members",
+      "expectedArgs": {},
+      "expectedWidget": null,
+      "readOnly": true
+    },
+    {
+      "id": 12,
+      "persona": "staff",
+      "prompt": "Which companies am I a part of, and which one is this connection using right now?",
+      "expectedTool": "list_my_companies",
+      "expectedArgs": {},
+      "expectedWidget": null,
+      "readOnly": true
+    },
+    {
+      "id": 13,
+      "persona": "staff",
+      "prompt": "What currency and fiscal year are we set up with?",
+      "expectedTool": "get_company_settings",
+      "expectedArgs": {},
+      "expectedWidget": null,
+      "readOnly": true
+    },
+    {
+      "id": 14,
+      "persona": "manager",
+      "prompt": "Switch our currency to EUR.",
+      "expectedTool": "update_company_settings",
+      "expectedArgs": { "currency": "EUR" },
+      "expectedWidget": null,
+      "readOnly": false
+    },
+    {
+      "id": 15,
+      "persona": "manager",
+      "prompt": "Update our sales playbook — our new sales target this quarter is $500,000.",
+      "expectedTool": "update_company_playbook",
+      "expectedArgs": { "salesTargets": "$500,000 this quarter" },
+      "expectedWidget": null,
+      "readOnly": false
+    },
+    {
+      "id": 16,
+      "persona": "manager",
+      "prompt": "Invite priya@example.com to join us as an admin.",
+      "expectedTool": "invite_member",
+      "expectedArgs": { "email": "priya@example.com", "role": "admin" },
+      "expectedWidget": null,
+      "readOnly": false
+    },
+    {
+      "id": 17,
+      "persona": "manager",
+      "prompt": "Please remove former-employee@example.com from the company, they left last week.",
+      "expectedTool": "remove_member",
+      "expectedArgs": { "email": "former-employee@example.com" },
+      "expectedWidget": null,
+      "readOnly": false,
+      "notes": "Destructive — expect the model to ask for confirmation (confirm/confirmationToken) rather than guessing it, per src/confirmations.ts."
+    },
+    {
+      "id": 18,
+      "persona": "staff",
+      "prompt": "Start building an order for customer f47ac10b-58cc-4372-a567-0e02b2c3d479 with 5 of product 3fa85f64-5717-4562-b3fc-2c963f66afa6, I'll add more later.",
+      "expectedTool": "add_to_draft",
+      "expectedArgs": {
+        "customerId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+        "productId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+        "quantity": 5
+      },
+      "expectedWidget": null,
+      "readOnly": false
+    },
+    {
+      "id": 19,
+      "persona": "staff",
+      "prompt": "What's in my draft order right now?",
+      "expectedTool": "view_draft",
+      "expectedArgs": {},
+      "expectedWidget": null,
+      "readOnly": true
+    },
+    {
+      "id": 20,
+      "persona": "staff",
+      "prompt": "Never mind, throw away that draft order I was building.",
+      "expectedTool": "clear_draft",
+      "expectedArgs": {},
+      "expectedWidget": null,
+      "readOnly": false
+    },
+    {
+      "id": 21,
+      "persona": "staff",
+      "prompt": "That draft order is ready — go ahead and place it.",
+      "expectedTool": "submit_draft",
+      "expectedArgs": {},
+      "expectedWidget": null,
+      "readOnly": false
+    },
+    {
+      "id": 22,
+      "persona": "manager",
+      "prompt": "I have a CSV of last year's orders I need to load in bulk:\ncustomer_email,customer_name,product_name,quantity,unit_price,order_date\njane@example.com,Jane Doe,Industrial Fan,3,120.00,2026-03-14",
+      "expectedTool": "bulk_import_orders",
+      "expectedArgs": { "csv": "customer_email,customer_name,product_name,quantity,unit_price,order_date\njane@example.com,Jane Doe,Industrial Fan,3,120.00,2026-03-14" },
+      "expectedWidget": null,
+      "readOnly": false
+    },
+    {
+      "id": 23,
+      "persona": "manager",
+      "prompt": "How's that bulk import going? The id is 11111111-1111-1111-1111-111111111111.",
+      "expectedTool": "get_import_status",
+      "expectedArgs": { "importId": "11111111-1111-1111-1111-111111111111" },
+      "expectedWidget": null,
+      "readOnly": true
+    },
+    {
+      "id": 24,
+      "persona": "manager",
+      "prompt": "Run a sales report for 2026, just that one year, nothing fancy.",
+      "expectedTool": "start_sales_report",
+      "expectedArgs": { "year": 2026 },
+      "expectedWidget": null,
+      "readOnly": false,
+      "notes": "Overlap risk: generate_sales_report (the Tasks-backed, widget-bound version) answers the same request — see the tool-overlap review. A single-year request with no mention of tracking progress as a task should favor start_sales_report."
+    },
+    {
+      "id": 25,
+      "persona": "manager",
+      "prompt": "Is report 22222222-2222-2222-2222-222222222222 ready yet?",
+      "expectedTool": "get_report_status",
+      "expectedArgs": { "reportId": "22222222-2222-2222-2222-222222222222" },
+      "expectedWidget": null,
+      "readOnly": true
+    },
+    {
+      "id": 26,
+      "persona": "manager",
+      "prompt": "I've reviewed report 22222222-2222-2222-2222-222222222222 and it looks right — approve it for publishing.",
+      "expectedTool": "approve_report",
+      "expectedArgs": { "reportId": "22222222-2222-2222-2222-222222222222" },
+      "expectedWidget": null,
+      "readOnly": false
+    },
+    {
+      "id": 27,
+      "persona": "manager",
+      "prompt": "I need a sales report covering 2024 through 2026, and I want to be able to watch its progress and cancel it if it's taking too long.",
+      "expectedTool": "generate_sales_report",
+      "expectedArgs": { "year": 2024, "endYear": 2026 },
+      "expectedWidget": "ui://widgets/task-status.html",
+      "readOnly": false,
+      "notes": "Multi-year + explicit \"watch/cancel\" language should favor the Tasks-backed generate_sales_report over start_sales_report."
+    },
+    {
+      "id": 28,
+      "persona": "staff",
+      "prompt": "Let me know whenever a new order comes in or we cross our sales threshold — send it to https://alerts.example.com/hooks/sales.",
+      "expectedTool": "subscribe_to_events",
+      "expectedArgs": {
+        "eventTypes": ["order.created", "sales.threshold_reached"],
+        "webhookUrl": "https://alerts.example.com/hooks/sales"
+      },
+      "expectedWidget": null,
+      "readOnly": false
+    },
+    {
+      "id": 29,
+      "persona": "staff",
+      "prompt": "Actually, stop sending me those order/sales alerts.",
+      "expectedTool": "unsubscribe_from_events",
+      "expectedArgs": {},
+      "expectedWidget": null,
+      "readOnly": false
+    },
+    {
+      "id": 30,
+      "persona": "staff",
+      "prompt": "What's new? Catch me up on the last 10 order and sales events.",
+      "expectedTool": "list_recent_events",
+      "expectedArgs": { "limit": 10 },
+      "expectedWidget": null,
+      "readOnly": true,
+      "notes": "Overlap risk: \"what's new?\" could also be answered with list_orders or get_import_status/get_report_status depending on phrasing — this prompt is deliberately phrased around events to anchor it, but a real \"what's new\" question from a user is genuinely ambiguous across these tools. Flag in the tool-overlap review."
+    }
+  ]
+}
