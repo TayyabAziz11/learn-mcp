@@ -1,0 +1,40 @@
+BETTER_AUTH_SECRET=replace-with-a-long-random-string
+BETTER_AUTH_URL=http://localhost:8787
+# Direct, non-pooled connection to the step-16 Neon branch, as the
+# project owner. The deployed Worker never uses this var — its tools reach
+# Postgres through the HYPERDRIVE binding (wrangler.jsonc), connecting as
+# the least-privilege app_user role instead. This var is for
+# scripts/migrate.ts and scripts/seed-company.ts only, which run on your own
+# machine and need owner privileges to apply schema migrations.
+# Get it from the Neon console: your project > the step-16 branch > Connect.
+DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
+# Optional: lets users sign in with Google instead of email/password. Leave
+# both blank to skip Google sign-in entirely (the sign-in page just won't
+# show the button) — create these in Google Cloud Console's "APIs & Services
+# > Credentials" (OAuth client ID, type "Web application"), with an
+# authorized redirect URI of <BETTER_AUTH_URL>/api/auth/callback/google.
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+# For scripts/embed.ts only, which calls Workers AI's REST API directly
+# from your machine (it can't use the Worker's own AI binding). Named
+# WORKERS_AI_API_TOKEN, not CLOUDFLARE_API_TOKEN, so it's never confused
+# with Wrangler's own deploy/login credentials. Create the token at
+# Cloudflare dashboard > My Profile > API Tokens, with "Workers AI: Read"
+# and "Workers AI: Edit" permissions; find your account ID on the
+# Workers & Pages overview page.
+CLOUDFLARE_ACCOUNT_ID=
+WORKERS_AI_API_TOKEN=
+# Read by @cloudflare/vitest-plugin (and `wrangler dev --local`) to emulate
+# each Hyperdrive binding locally: it connects to these directly instead of
+# going through Cloudflare's actual Hyperdrive. Use the app_user role
+# (db/migrations/0005), the same least-privilege role and RLS policies the
+# deployed Worker connects as — never the owner connection string.
+CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgresql://app_user:password@host/dbname?sslmode=require
+CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE=postgresql://app_user:password@host/dbname?sslmode=require
+# HMAC key sealing the requestState for destructive-tool confirmations
+# (prompt 4, src/confirmations.ts's createRequestStateCodec). Generate with
+# `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
+# — a UTF-8 string of at least 32 bytes, same requirement as
+# BETTER_AUTH_SECRET. In production set with `wrangler secret put
+# CONFIRMATION_SEAL_KEY`, never committed.
+CONFIRMATION_SEAL_KEY=replace-with-a-long-random-string-at-least-32-bytes
