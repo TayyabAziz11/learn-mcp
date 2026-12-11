@@ -56,6 +56,30 @@ comment documents this exact race under heavy concurrent DB load from the
 rest of the suite — this is the local Hyperdrive emulation being
 occasionally flaky, not a real regression.
 
+**CI flake, investigated and accepted (not fully fixed):**
+`src/tasks.test.ts`'s `"cancels on its own once the confirmation wait
+times out"` test failed in GitHub Actions CI even after the local suite was
+green. Diagnosed with a temporary status-logging probe (not committed):
+confirmed the Workflow instance really was still inside
+`mark-waiting-confirmation`'s own retries (status `"running"`, not yet
+`"waiting"`) when the first `forceEventTimeout` landed — exactly the race
+the test's own comment already describes, not a new bug. Two real fixes
+were applied and kept (`step-17-testing-and-observability` commit
+`step-17: reduce Postgres connection churn and widen retry budget in the
+confirmation-timeout test`): the poll interval in `pollTask` went from
+250ms to 1000ms (db.ts opens an unpooled connection per call, so a tight
+poll loop multiplies connection churn), and the test's own retry budget
+widened (10s→20s per attempt, 280s→480s overall). Both reduce how often a
+slow connection to the Neon branch tips this test past its budget, and the
+test passed twice in a row locally afterward (~25-30s each) — but CI run
+[#3](https://github.com/TayyabAziz11/learn-mcp/actions/runs/48804425852)
+on commit `5d56165` still failed the same way once, confirming the
+dependency is real and can't be fully removed from test code: nothing here
+controls how fast a real network round trip to Neon completes. Decision:
+document and accept, rather than keep widening timeouts — a single-test
+failure here, on an otherwise-green run, should be treated as infra
+flakiness and retried, not read as a regression.
+
 ## Cross-client testing (build prompt 7)
 
 **Claude (claude.ai):** added `https://learn-mcp-step-17.hamzakhanlh207.workers.dev/mcp`

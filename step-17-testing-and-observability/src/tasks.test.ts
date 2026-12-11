@@ -245,6 +245,17 @@ describe("the multi-year confirmation gate (input_required)", () => {
     // attempt (instead of 10s) gives the race more real chances to land
     // before giving up and re-sending forceEventTimeout; the outer test
     // timeout grows to match so 20 attempts can't blow its own budget.
+    //
+    // Known, accepted flake: this test occasionally still fails in CI
+    // (same assertion, `result` staying undefined) when the Neon branch's
+    // connection latency is unusually bad at that moment — confirmed by
+    // diagnostic logging that the Workflow instance was correctly still
+    // "running" (inside mark-waiting-confirmation's own retries), not
+    // because forceEventTimeout or waitForEvent is broken. The two fixes
+    // above reduce how often this happens; they can't eliminate it, since
+    // nothing in test code controls how fast a real network round trip to
+    // Neon completes. Treat an isolated failure here as infra flakiness,
+    // not a regression — rerun before suspecting the code.
     let result: Record<string, unknown> | undefined;
     for (let attempt = 0; attempt < 20 && result?.status !== "cancelled"; attempt++) {
       await using instance = await introspectWorkflowInstance(env.SALES_REPORT_WORKFLOW, taskId);
