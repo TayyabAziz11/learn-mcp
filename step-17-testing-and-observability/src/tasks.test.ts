@@ -42,7 +42,15 @@ async function pollTask(
     const result = await callRaw(token, "tasks/get", { taskId });
     const status = result.result?.status;
     if (status && until.includes(status)) return result.result;
-    await new Promise((r) => setTimeout(r, 250));
+    // 1s, not a tighter interval: each poll opens a fresh Postgres
+    // connection (db.ts never pools), and a short interval multiplies
+    // that into hundreds of rapid connects/disconnects to Neon per test —
+    // fine on a fast local network, but CI's path to Neon is far more
+    // exposed to transient "socket has been closed" drops under that much
+    // churn, which was turning this test into several minutes of retry
+    // noise. The per-attempt and overall timeouts are unchanged, so this
+    // only reduces connection churn, not how long a real wait can take.
+    await new Promise((r) => setTimeout(r, 1000));
   }
   throw new Error(`timed out waiting for task ${taskId} to reach one of ${until}`);
 }
@@ -230,6 +238,13 @@ describe("the multi-year confirmation gate (input_required)", () => {
     // be stuck retrying a dropped connection for a while — so a
     // forceEventTimeout sent too early isn't just "a moment" too soon, it
     // can miss by tens of seconds. Keep nudging it until the task turns.
+    // A single fresh Postgres connection against this Neon branch has been
+    // measured taking ~2s round trip (db.ts opens one per call, no
+    // pooling) — each pollTask poll costs roughly that, so a short
+    // per-attempt window only gets a handful of real polls. 20s per
+    // attempt (instead of 10s) gives the race more real chances to land
+    // before giving up and re-sending forceEventTimeout; the outer test
+    // timeout grows to match so 20 attempts can't blow its own budget.
     let result: Record<string, unknown> | undefined;
     for (let attempt = 0; attempt < 20 && result?.status !== "cancelled"; attempt++) {
       await using instance = await introspectWorkflowInstance(env.SALES_REPORT_WORKFLOW, taskId);
@@ -237,12 +252,12 @@ describe("the multi-year confirmation gate (input_required)", () => {
         await m.forceEventTimeout({ name: "size-confirmation" });
       });
       try {
-        result = await pollTask(admin.accessToken, taskId, ["cancelled", "failed"], 10000);
+        result = await pollTask(admin.accessToken, taskId, ["cancelled", "failed"], 20000);
       } catch {
         // Not yet turned after this attempt — try forcing the timeout again.
       }
     }
     expect(result?.status).toBe("cancelled");
     expect(result?.statusMessage).toContain("no confirmation was received");
-  }, 280000);
+  }, 480000);
 });
