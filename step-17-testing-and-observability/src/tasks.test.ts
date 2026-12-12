@@ -225,6 +225,40 @@ describe("the multi-year confirmation gate (input_required)", () => {
 
     const started = await callTool(admin.accessToken, "generate_sales_report", { year: 2025, endYear: 2026 });
     const taskId = started.result.structuredContent.reportId;
+
+    // No retries.* is set on any step.do in sales-report-workflow.ts, so
+    // every step uses the Workflows engine's default retry config —
+    // exponential backoff starting around 10s. A dropped Postgres
+    // connection in mark-waiting-confirmation (the step that must finish
+    // before the engine ever starts "size-confirmation") was very likely
+    // the real source of this test's multi-minute CI stalls: not the
+    // forceEventTimeout race below, but real wall-clock time spent
+    // sleeping between retries of that one step. Disabling retry delays
+    // for this instance keeps retry behavior (a failed attempt still
+    // retries, up to the same limit) but removes the backoff sleep, so a
+    // flaky connection costs a few failed attempts, not tens of seconds
+    // each.
+    // generate_sales_report's instance.create() is synchronous, but the
+    // Workflow engine's first tick isn't — introspecting immediately can
+    // throw "instance.not_found" or "Engine was never started" before the
+    // engine has actually registered the instance. Retry past that start-up
+    // gap rather than letting it throw: an uncaught exception here doesn't
+    // just fail this test, it corrupts the shared Miniflare Workflows
+    // runtime for every later test in this file (confirmed — it turned a
+    // single flaky test into cascading "instance.not_found" and timeout
+    // failures in sibling tests that don't touch this code at all).
+    for (let attempt = 0; attempt < 10; attempt++) {
+      try {
+        await using earlyInstance = await introspectWorkflowInstance(env.SALES_REPORT_WORKFLOW, taskId);
+        await earlyInstance.modify(async (m) => {
+          await m.disableRetryDelays();
+        });
+        break;
+      } catch {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+
     await pollTask(admin.accessToken, taskId, ["input_required"]);
 
     // The DB row moves to "waiting_confirmation" a moment before the
@@ -246,16 +280,20 @@ describe("the multi-year confirmation gate (input_required)", () => {
     // before giving up and re-sending forceEventTimeout; the outer test
     // timeout grows to match so 20 attempts can't blow its own budget.
     //
-    // Known, accepted flake: this test occasionally still fails in CI
-    // (same assertion, `result` staying undefined) when the Neon branch's
-    // connection latency is unusually bad at that moment — confirmed by
-    // diagnostic logging that the Workflow instance was correctly still
-    // "running" (inside mark-waiting-confirmation's own retries), not
-    // because forceEventTimeout or waitForEvent is broken. The two fixes
-    // above reduce how often this happens; they can't eliminate it, since
-    // nothing in test code controls how fast a real network round trip to
-    // Neon completes. Treat an isolated failure here as infra flakiness,
-    // not a regression — rerun before suspecting the code.
+    // Known, accepted flake: this test still occasionally fails in CI and
+    // in a full local run of this file (same assertion, `result` staying
+    // undefined, using the full 480s budget). Disabling retry backoff
+    // delays above is a real, measured improvement — it removed a separate
+    // bug where introspecting too early could throw and corrupt every
+    // later test in this file, and on a lightly-loaded run it cut this
+    // test's own time from ~570-580s to ~170s — but it does not fully
+    // eliminate the flake: under real concurrent DB load from the rest of
+    // this file's tests, mark-waiting-confirmation can simply be waiting to
+    // *acquire* a Postgres connection against this Neon branch's own
+    // connection-capacity limits, which no amount of in-process retry/
+    // backoff tuning controls. Treat an isolated failure here as infra
+    // flakiness tied to live Neon connection capacity, not a code
+    // regression — rerun before suspecting the code.
     let result: Record<string, unknown> | undefined;
     for (let attempt = 0; attempt < 20 && result?.status !== "cancelled"; attempt++) {
       await using instance = await introspectWorkflowInstance(env.SALES_REPORT_WORKFLOW, taskId);

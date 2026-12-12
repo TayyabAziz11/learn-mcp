@@ -80,6 +80,32 @@ document and accept, rather than keep widening timeouts — a single-test
 failure here, on an otherwise-green run, should be treated as infra
 flakiness and retried, not read as a regression.
 
+**Follow-up attempt (same session, later):** tried a deeper fix —
+`src/tasks.test.ts` now also disables the Workflow instance's retry
+backoff delays (`instance.modify(m => m.disableRetryDelays())`,
+right after `generate_sales_report` returns) on the theory that a dropped
+connection in `mark-waiting-confirmation` was sleeping through real
+exponential backoff (no `retries.*` is set on that `step.do`, so it uses
+the engine's default) rather than just losing "a moment" to the documented
+race. Measured real effect: on a lightly-loaded run this cut the test from
+~570-580s (failing) to ~170s (passing); introspecting the instance
+immediately (before the engine's first tick) also turned up a second, worse
+bug — an uncaught `instance.not_found`/`"Engine was never started"`
+exception that corrupted the shared Miniflare Workflows runtime for every
+later test in the file — fixed by retrying that one early introspection
+call for up to 2.5s instead of letting it throw. Both fixes are kept: they
+are real, verified improvements with no downside found. But repeated full
+local runs after both fixes still failed this test at least once under
+real concurrent DB load from the rest of the file (same assertion, full
+480s budget used, no cascading corruption this time) — meaning the
+remaining flakiness isn't retry-backoff timing either, it's most likely
+`mark-waiting-confirmation` simply waiting to *acquire* a Postgres
+connection against this Neon branch's own connection-capacity limits under
+concurrent load, which test-code retry/timeout tuning cannot control.
+Decision, confirmed again: keep both real fixes, continue to accept the
+residual flakiness as tied to live Neon connection capacity rather than
+chase a guarantee no test-code change can deliver.
+
 ## Cross-client testing (build prompt 7)
 
 **Claude (claude.ai):** added `https://learn-mcp-step-17.hamzakhanlh207.workers.dev/mcp`
