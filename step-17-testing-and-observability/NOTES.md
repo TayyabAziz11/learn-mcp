@@ -56,7 +56,34 @@ comment documents this exact race under heavy concurrent DB load from the
 rest of the suite — this is the local Hyperdrive emulation being
 occasionally flaky, not a real regression.
 
-**CI flake, investigated and accepted (not fully fixed):**
+**CI flake: root cause found and fixed.** The "accepted flake" write-ups
+below were wrong about the cause, and are kept as a record of the
+investigation. The real bug was in the test itself. Disposing a
+`introspectWorkflowInstance` introspector **aborts the Workflow instance**:
+the plugin's `dispose()` calls `workflow.unsafeAbort(instanceId, "Instance
+dispose")`. You can read this in
+`node_modules/@cloudflare/vitest-plugin/dist/worker/lib/cloudflare/test-internal.mjs`.
+The test forced the event timeout inside a retry loop with a per-attempt
+`await using instance = ...`. So whenever the first `forceEventTimeout`
+landed before the engine reached `waitForEvent`, the end of that loop
+iteration aborted the run, and every later retry acted on a dead instance.
+That explains why `result` never turned `cancelled`, why the instance later
+came back `instance.not_found`, and why no change to timeouts, poll
+intervals, retry backoff, Postgres connection retries or test order ever
+fixed it. (The `Postgres client error: This socket has been closed` lines
+are harmless noise logged after `client.end()`. They appear in passing runs
+too.)
+
+Fix: the test now calls `introspectWorkflow(env.SALES_REPORT_WORKFLOW)` and
+`modifyAll(m => { m.disableRetryDelays(); m.forceEventTimeout({ name:
+"size-confirmation" }) })` *before* `generate_sales_report` creates the
+instance, and keeps that one introspector for the whole test. The forced
+timeout is registered in advance and fires when the step is reached, so
+there is no race and no retry loop. The test now finishes in seconds rather
+than minutes, and the whole file passes (6/6). Lesson: never put `await
+using` for an instance introspector inside a loop. Scope it to the test.
+
+**Earlier investigation (superseded):**
 `src/tasks.test.ts`'s `"cancels on its own once the confirmation wait
 times out"` test failed in GitHub Actions CI even after the local suite was
 green. Diagnosed with a temporary status-logging probe (not committed):

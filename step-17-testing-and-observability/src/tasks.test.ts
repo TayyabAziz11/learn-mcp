@@ -5,7 +5,7 @@
 // id (practice question 3), cancellation actually terminating the
 // Workflow run (practice question 4), and the multi-year
 // confirmation/input_required gate, including who may answer it.
-import { env, introspectWorkflowInstance, SELF } from "cloudflare:test";
+import { env, introspectWorkflow, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { createAuthorizedUser, createAuthorizedUserInOrg } from "./test-auth-helpers";
 import { withTenantConnection } from "./db";
@@ -149,6 +149,33 @@ describe("tasks/cancel: actually terminates the Workflow run", () => {
 });
 
 describe("the multi-year confirmation gate (input_required)", () => {
+  it("cancels on its own once the confirmation wait times out", async () => {
+    const admin = await createAuthorizedUser(`task-confirm-timeout-${crypto.randomUUID()}@karachifoods.test`);
+    await seedOrder(admin.orgId, 2025, 100);
+    await seedOrder(admin.orgId, 2026, 100);
+
+    // Register the timeout before generate_sales_report creates the
+    // instance, and hold this one introspector for the whole test.
+    // Disposing an instance introspector aborts its Workflow instance
+    // (unsafeAbort "Instance dispose"), so a per-attempt `await using` in a
+    // retry loop killed the run whenever the first forced timeout landed
+    // before the engine reached waitForEvent: every later retry then acted
+    // on an aborted instance. A pre-registered forceEventTimeout fires when
+    // the step is reached, so there is no race left to retry.
+    await using workflows = await introspectWorkflow(env.SALES_REPORT_WORKFLOW);
+    await workflows.modifyAll(async (m) => {
+      await m.disableRetryDelays();
+      await m.forceEventTimeout({ name: "size-confirmation" });
+    });
+
+    const started = await callTool(admin.accessToken, "generate_sales_report", { year: 2025, endYear: 2026 });
+    const taskId = started.result.structuredContent.reportId;
+
+    const result = await pollTask(admin.accessToken, taskId, ["cancelled", "failed"]);
+    expect(result.status).toBe("cancelled");
+    expect(result.statusMessage).toContain("no confirmation was received");
+  }, 60000);
+
   it("moves to input_required, and the starting user's decline cancels the run", async () => {
     const admin = await createAuthorizedUser(`task-decline-${crypto.randomUUID()}@karachifoods.test`);
     await seedOrder(admin.orgId, 2025, 100);
@@ -217,96 +244,4 @@ describe("the multi-year confirmation gate (input_required)", () => {
     const still = await callRaw(admin.accessToken, "tasks/get", { taskId });
     expect(still.result.status).toBe("input_required");
   });
-
-  it("cancels on its own once the confirmation wait times out", async () => {
-    const admin = await createAuthorizedUser(`task-confirm-timeout-${crypto.randomUUID()}@karachifoods.test`);
-    await seedOrder(admin.orgId, 2025, 100);
-    await seedOrder(admin.orgId, 2026, 100);
-
-    const started = await callTool(admin.accessToken, "generate_sales_report", { year: 2025, endYear: 2026 });
-    const taskId = started.result.structuredContent.reportId;
-
-    // No retries.* is set on any step.do in sales-report-workflow.ts, so
-    // every step uses the Workflows engine's default retry config —
-    // exponential backoff starting around 10s. A dropped Postgres
-    // connection in mark-waiting-confirmation (the step that must finish
-    // before the engine ever starts "size-confirmation") was very likely
-    // the real source of this test's multi-minute CI stalls: not the
-    // forceEventTimeout race below, but real wall-clock time spent
-    // sleeping between retries of that one step. Disabling retry delays
-    // for this instance keeps retry behavior (a failed attempt still
-    // retries, up to the same limit) but removes the backoff sleep, so a
-    // flaky connection costs a few failed attempts, not tens of seconds
-    // each.
-    // generate_sales_report's instance.create() is synchronous, but the
-    // Workflow engine's first tick isn't — introspecting immediately can
-    // throw "instance.not_found" or "Engine was never started" before the
-    // engine has actually registered the instance. Retry past that start-up
-    // gap rather than letting it throw: an uncaught exception here doesn't
-    // just fail this test, it corrupts the shared Miniflare Workflows
-    // runtime for every later test in this file (confirmed — it turned a
-    // single flaky test into cascading "instance.not_found" and timeout
-    // failures in sibling tests that don't touch this code at all).
-    for (let attempt = 0; attempt < 10; attempt++) {
-      try {
-        await using earlyInstance = await introspectWorkflowInstance(env.SALES_REPORT_WORKFLOW, taskId);
-        await earlyInstance.modify(async (m) => {
-          await m.disableRetryDelays();
-        });
-        break;
-      } catch {
-        await new Promise((r) => setTimeout(r, 250));
-      }
-    }
-
-    await pollTask(admin.accessToken, taskId, ["input_required"]);
-
-    // The DB row moves to "waiting_confirmation" a moment before the
-    // Workflow engine actually starts listening on "size-confirmation" —
-    // same race sales-report-workflow.test.ts's "full run" test hits on
-    // "manager-approval" — so the first forceEventTimeout can land in that
-    // gap and be ignored. Retry it until the task actually turns.
-    // Under heavy concurrent DB load from the rest of the suite, the one
-    // step.do that runs before the Workflow engine registers its
-    // "size-confirmation" wait (see sales-report-workflow.ts) can itself
-    // be stuck retrying a dropped connection for a while — so a
-    // forceEventTimeout sent too early isn't just "a moment" too soon, it
-    // can miss by tens of seconds. Keep nudging it until the task turns.
-    // A single fresh Postgres connection against this Neon branch has been
-    // measured taking ~2s round trip (db.ts opens one per call, no
-    // pooling) — each pollTask poll costs roughly that, so a short
-    // per-attempt window only gets a handful of real polls. 20s per
-    // attempt (instead of 10s) gives the race more real chances to land
-    // before giving up and re-sending forceEventTimeout; the outer test
-    // timeout grows to match so 20 attempts can't blow its own budget.
-    //
-    // Known, accepted flake: this test still occasionally fails in CI and
-    // in a full local run of this file (same assertion, `result` staying
-    // undefined, using the full 480s budget). Disabling retry backoff
-    // delays above is a real, measured improvement — it removed a separate
-    // bug where introspecting too early could throw and corrupt every
-    // later test in this file, and on a lightly-loaded run it cut this
-    // test's own time from ~570-580s to ~170s — but it does not fully
-    // eliminate the flake: under real concurrent DB load from the rest of
-    // this file's tests, mark-waiting-confirmation can simply be waiting to
-    // *acquire* a Postgres connection against this Neon branch's own
-    // connection-capacity limits, which no amount of in-process retry/
-    // backoff tuning controls. Treat an isolated failure here as infra
-    // flakiness tied to live Neon connection capacity, not a code
-    // regression — rerun before suspecting the code.
-    let result: Record<string, unknown> | undefined;
-    for (let attempt = 0; attempt < 20 && result?.status !== "cancelled"; attempt++) {
-      await using instance = await introspectWorkflowInstance(env.SALES_REPORT_WORKFLOW, taskId);
-      await instance.modify(async (m) => {
-        await m.forceEventTimeout({ name: "size-confirmation" });
-      });
-      try {
-        result = await pollTask(admin.accessToken, taskId, ["cancelled", "failed"], 20000);
-      } catch {
-        // Not yet turned after this attempt — try forcing the timeout again.
-      }
-    }
-    expect(result?.status).toBe("cancelled");
-    expect(result?.statusMessage).toContain("no confirmation was received");
-  }, 480000);
 });
