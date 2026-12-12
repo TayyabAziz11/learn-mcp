@@ -8,9 +8,9 @@
 // Usage:
 //   npx tsx --env-file=.dev.vars scripts/seed-company.ts <orgId>
 //
-// Find your own orgId by querying the auth database, e.g.:
-//   npx wrangler d1 execute learn-mcp-step-18-auth --command \
-//     "select id, name from organization" --remote
+// Find your own orgId by querying the staging auth database, e.g.:
+//   npx cf d1 query 6427bdae-a7c3-43e3-9243-17c07d8eeea1 \
+//     --sql "select id, name from organization"
 import { Client } from "pg";
 
 async function main() {

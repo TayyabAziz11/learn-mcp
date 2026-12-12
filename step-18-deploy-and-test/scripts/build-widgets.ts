@@ -3,10 +3,9 @@
 //   - widgets/<name>/dist/index.html, a plain file for eyeballing and for
 //     the widget dev-loop (open it with a ?payload= query string).
 //   - src/widgets.generated.ts, which src/widgets.ts imports as ordinary
-//     string constants. Wrangler bundles the Worker with esbuild, which
-//     (unlike Vite, used only at test time) has no "?raw" text-import
-//     loader, so the HTML is embedded as a generated .ts module instead of
-//     imported directly — this way the Worker, the dev server and
+//     string constants. Embedding the HTML as a generated .ts module (a
+//     choice from when Wrangler's esbuild bundler had no "?raw" text
+//     import) means the Worker build, the dev server, the tests and the
 //     typecheck all see a plain string with no special import syntax.
 //
 // Two things get inlined into each widget's HTML, because the iframe's CSP

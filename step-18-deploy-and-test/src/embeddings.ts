@@ -76,11 +76,16 @@ function testEmbedder(): Embedder {
  * a tool argument, since which embedder runs is a deployment choice, not
  * something a caller should be able to influence. */
 export function getEmbedder(env: Pick<Env, "AI" | "EMBEDDINGS_PROVIDER">): Embedder {
-  // wrangler.jsonc's vars entry is the literal "" (overridden to "test" only
-  // by vitest.config.ts's miniflare bindings), so wrangler types infers the
-  // narrow type "" for this field — widen it before comparing.
+  // cloudflare.config.ts binds the literal "" (overridden to "test" only by
+  // vitest.config.ts's miniflare bindings), so the generated type is the
+  // narrow "" — widen it before comparing.
   if ((env.EMBEDDINGS_PROVIDER as string) === "test") {
     return testEmbedder();
+  }
+  // cloudflare.config.ts leaves the AI binding out only while Vitest runs,
+  // where the test embedder above is always chosen.
+  if (!env.AI) {
+    throw new Error("The Workers AI binding (AI) is missing from this environment.");
   }
   return realEmbedder(env.AI);
 }

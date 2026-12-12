@@ -8,6 +8,7 @@
 // check, and commits or rolls back — without any tool ever knowing which
 // tier it got. Per AGENTS.md's multi-tenancy rules, no tool, resource or
 // prompt ever takes a company or user ID as input.
+import { exports } from "cloudflare:workers";
 import type { Client } from "pg";
 import { createMcpHandler } from "agents/mcp/server";
 import { McpServer, requireScopes } from "@modelcontextprotocol/server";
@@ -122,10 +123,10 @@ const designComparisonNames = Object.keys(DESIGN_COMPARISONS) as [
 ];
 
 // Re-exported so the Workers runtime can find the classes: Durable Object
-// and Workflow classes must both be exported from the module named as
-// wrangler.jsonc's "main" (this file), even though every tool handler
-// reaches them only through the USER_STATE / SALES_REPORT_WORKFLOW
-// bindings below.
+// and Workflow classes must be exported from cloudflare.config.ts's
+// entrypoint (this file). Tool handlers reach the Durable Objects through
+// the typed `exports` from cloudflare:workers, and the Workflow through
+// the SALES_REPORT_WORKFLOW binding (which the tests need to introspect it).
 export { UserState, GenerateSalesReportWorkflow, CompanyEvents };
 
 // Zod's enum() needs a non-empty tuple of literal strings — same reasoning
@@ -140,7 +141,7 @@ const eventTypeNames = EVENT_TYPES as unknown as [EventType, ...EventType[]];
  * clock to interpret (this step's practice question 5) — retrying sooner
  * genuinely won't succeed, so the message says so. */
 async function rateLimitError(caller: TenantContext): Promise<{ content: Array<{ type: "text"; text: string }>; isError: true } | null> {
-  const stub = caller.env.USER_STATE.getByName(tenantObjectName(caller));
+  const stub = exports.UserState.getByName(tenantObjectName(caller));
   const result = await stub.checkRateLimit();
   if (result.allowed) return null;
   return {
@@ -163,7 +164,7 @@ async function rateLimitError(caller: TenantContext): Promise<{ content: Array<{
  * missing" (SECURITY.md risk #9). Same shape and the same Durable Object,
  * just its own counter (checkEmbeddingRateLimit, src/user-state.ts). */
 async function embeddingRateLimitError(caller: TenantContext): Promise<{ content: Array<{ type: "text"; text: string }>; isError: true } | null> {
-  const stub = caller.env.USER_STATE.getByName(tenantObjectName(caller));
+  const stub = exports.UserState.getByName(tenantObjectName(caller));
   const result = await stub.checkEmbeddingRateLimit();
   if (result.allowed) return null;
   return {
@@ -1277,7 +1278,7 @@ function createServer(): McpServer {
       const caller = getCaller();
       const limitError = await rateLimitError(caller);
       if (limitError) return limitError;
-      const stub = caller.env.USER_STATE.getByName(tenantObjectName(caller));
+      const stub = exports.UserState.getByName(tenantObjectName(caller));
       const item: DraftLineItem = { productId, quantity };
       const draft = await stub.addToDraft(customerId ?? null, item);
       return {
@@ -1310,7 +1311,7 @@ function createServer(): McpServer {
     },
     async () => {
       const caller = getCaller();
-      const stub = caller.env.USER_STATE.getByName(tenantObjectName(caller));
+      const stub = exports.UserState.getByName(tenantObjectName(caller));
       const draft = await stub.viewDraft();
       return {
         content: [
@@ -1361,7 +1362,7 @@ function createServer(): McpServer {
       if (confirmation.status === "refused") {
         return { content: [{ type: "text", text: `400: ${confirmation.reason}` }], isError: true };
       }
-      const stub = caller.env.USER_STATE.getByName(tenantObjectName(caller));
+      const stub = exports.UserState.getByName(tenantObjectName(caller));
       await stub.clearDraft();
       return {
         content: [{ type: "text", text: "Draft order cleared." }],
@@ -1399,7 +1400,7 @@ function createServer(): McpServer {
       const caller = getCaller();
       const limitError = await rateLimitError(caller);
       if (limitError) return limitError;
-      const stub = caller.env.USER_STATE.getByName(tenantObjectName(caller));
+      const stub = exports.UserState.getByName(tenantObjectName(caller));
       const draft = await stub.viewDraft();
       if (!draft || draft.lineItems.length === 0) {
         return {
@@ -1912,7 +1913,7 @@ function createServer(): McpServer {
           isError: true,
         };
       }
-      const stub = caller.env.COMPANY_EVENTS.getByName(tenantCompanyObjectName(caller));
+      const stub = exports.CompanyEvents.getByName(tenantCompanyObjectName(caller));
       const subscription = await stub.subscribe(caller.userId, eventTypes as EventType[], webhookUrl ?? null);
       return {
         content: [
@@ -1948,7 +1949,7 @@ function createServer(): McpServer {
     },
     async () => {
       const caller = getCaller();
-      const stub = caller.env.COMPANY_EVENTS.getByName(tenantCompanyObjectName(caller));
+      const stub = exports.CompanyEvents.getByName(tenantCompanyObjectName(caller));
       const removed = await stub.unsubscribe(caller.userId);
       return {
         content: [{ type: "text", text: removed ? "Subscription removed." : "You had no subscription." }],
@@ -2020,7 +2021,9 @@ function unauthorizedMembershipResponse(message: string): Response {
   );
 }
 
-export default {
+// Annotated, not inferred: cloudflare.config.ts infers Env from this module's
+// exports, so an inferred handler type that mentions Env would be circular.
+const worker: ExportedHandler<Env> = {
   // Every path except /mcp is handed to Better Auth's own handler: it
   // serves both its /api/auth/* routes (sign-in, sign-up, the
   // organization endpoints, JWKS, ...) and the RFC 8414/9728
@@ -2169,7 +2172,8 @@ export default {
       await processImportQueueBatch(batch as MessageBatch<ImportBatchMessage>, env);
     }
   },
-} satisfies ExportedHandler<Env>;
+};
+export default worker;
 
 // Consumes both learn-mcp-step-18-order-imports and its dead-letter
 // queue. batch.queue tells the two apart. Delivery is at least once, so

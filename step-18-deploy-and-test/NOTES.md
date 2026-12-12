@@ -32,7 +32,7 @@ audience is the server's URL; practice question 8).
 
 | | dev | staging | production |
 | --- | --- | --- | --- |
-| Worker | none (local `wrangler dev`, and the tests) | `learn-mcp-step-18-staging` | `learn-mcp-step-18` |
+| Worker | none (local `cf dev`, and the tests) | `learn-mcp-step-18-staging` | `learn-mcp-step-18` |
 | URL | `http://localhost:8787` | `https://learn-mcp-step-18-staging.hamzakhanlh207.workers.dev` | `https://learn-mcp-step-18.hamzakhanlh207.workers.dev` |
 | Neon branch | `step-18-staging` | `step-18-staging` | `step-18` |
 | D1 | local emulation | `learn-mcp-step-18-staging-auth` | `learn-mcp-step-18-auth` |
@@ -40,20 +40,49 @@ audience is the server's URL; practice question 8).
 | Hyperdrive | `.dev.vars` connection string | `learn-mcp-step-18-staging` | `learn-mcp-step-18` |
 | Queues, Workflow | local emulation | `learn-mcp-step-18-staging-*` | `learn-mcp-step-18-*` |
 
-Each environment repeats its own bindings in `wrangler.jsonc` (Wrangler
-doesn't inherit them), so no KV namespace, D1 database, Neon branch,
-Hyperdrive config, queue or Workflow is shared between environments. The
-tests use the top-level (dev) config, which points at staging, so they never
-write test companies into production. `.dev.vars` points at
+`cloudflare.config.ts` is one `switch` on the mode that picks each
+environment's resources and builds the same Worker from them (programmatic
+config doesn't merge environments), so no KV namespace, D1 database, Neon
+branch, Hyperdrive config, queue or Workflow is shared between environments.
+The tests run in the `test` mode, which uses the dev resources (staging's),
+so they never write test companies into production. `.dev.vars` points at
 `step-18-staging`; `.dev.vars.production` (git-ignored) holds the `step-18`
 connection strings for `npm run migrate:production` only.
 
-Scripts: `npm run deploy:staging` (plain `npm run deploy` also goes to
-staging), `npm run deploy:production`, `npm run migrate` (staging Neon) and
-`npm run migrate:production`, `npm run d1:migrate:staging` and
-`npm run d1:migrate:production`. Worker secrets (`BETTER_AUTH_SECRET`,
-`CONFIRMATION_SEAL_KEY`) are set per environment with `wrangler secret put
-<NAME> --env staging|production`, with different values in each.
+Every deploy names its mode: with no `--mode`, `cf build` and `cf deploy`
+default to `production`. Scripts: `npm run deploy:staging` (plain
+`npm run deploy` also goes to staging), `npm run deploy:production`,
+`npm run migrate` (staging Neon) and `npm run migrate:production`,
+`npm run d1:migrate:staging` and `npm run d1:migrate:production`. Worker
+secrets (`BETTER_AUTH_SECRET` and `CONFIRMATION_SEAL_KEY`, declared with
+`bindings.secret()`) are set per environment with
+`npx cf workers secrets update <NAME> --mode staging|production`, typed by
+hand in your own terminal, with different values in each.
+
+## Moving to the Cloudflare CLI (cf 1.1)
+
+The bootcamp switched from Wrangler to `cf` while this step was in progress.
+Converted with `cf migrate` (after committing the Wrangler version), then:
+
+- `cloudflare.config.ts` rewritten as one `switch (mode)` (modes:
+  `production`, `staging`, and `development`/`test`/none for local use);
+  `wrangler.jsonc`, `wrangler.config.ts`, `worker-configuration.d.ts` and the
+  `wrangler` dependency removed.
+- Built with Cloudflare's Vite plugin (`vite.config.ts`, which also holds
+  the `zod/v4` alias and serves dev on port 8787 to match `BETTER_AUTH_URL`).
+- Types from `npx cf workers types` (`.cloudflare/types`, git-ignored). The
+  config imports `src/index.ts` with `{ type: "cf-worker" }`, so the Worker's
+  own Durable Objects are reached through the typed `exports.UserState` and
+  `exports.CompanyEvents` from `cloudflare:workers` instead of env bindings.
+  The Worker's default export is annotated as `ExportedHandler<Env>` to
+  break a type cycle (Env is inferred from the module that uses it).
+  `src/env.d.ts` types the optional Google credentials and the test-only
+  `DATABASE_URL`.
+- Tests read `cloudflare.config.ts` through the Vitest plugin's
+  `config: true`, with remote bindings off; the config leaves the Workers AI
+  binding out in the `test` mode instead of stripping a copy of the config.
+- CI builds once with `cf build --mode <env>` and deploys that build with
+  `cf deploy --prebuilt --mode <env>`.
 
 ## CI/CD (build prompt 4)
 

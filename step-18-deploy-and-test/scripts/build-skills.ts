@@ -1,10 +1,7 @@
 // Reads this server's static skill folders under skills/ and embeds their
 // files into src/skills.generated.ts as plain string constants — same
-// reasoning as scripts/build-widgets.ts: Wrangler bundles the Worker with
-// esbuild, which has no "?raw" text-import loader (that's a Vite-only
-// feature used only at test time), so a generated .ts module is the one
-// import shape that works unchanged in the Worker, `wrangler dev`, and
-// vitest.
+// reasoning as scripts/build-widgets.ts: a generated .ts module is a plain
+// import that works unchanged in the Worker build, `cf dev`, and vitest.
 //
 // Only the shared monthly-sales-review skill lives here: the per-company
 // company-playbook skill is built at request time from each company's own

@@ -5,7 +5,7 @@ you. Written for this step (step 17) and kept accurate as this server grows.
 
 ## What's turned on
 
-- **`wrangler.jsonc`'s `observability.enabled: true`** turns on
+- **`cloudflare.config.ts`'s `observability: { enabled: true }`** turns on
   [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/).
   Every `console.log`/`console.error` call this Worker makes — including
   every structured JSON line below — is captured automatically, indexed,

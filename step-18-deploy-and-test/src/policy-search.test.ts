@@ -8,6 +8,7 @@
 // far enough away to trigger abstention. This checks plumbing and
 // row-level security, not search quality — evals/retrieval.json (build
 // prompt 7) is what measures quality, against the real model.
+import { exports } from "cloudflare:workers";
 import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { createAuthorizedUser, createAuthorizedUserInOrg } from "./test-auth-helpers";
@@ -185,7 +186,7 @@ describe("search_sales_policy: its own rate limit (step 16, prompt 6)", () => {
       // budget directly on the caller's own object instead, and make only
       // the one real HTTP call that matters: does search_sales_policy
       // actually check it and return the embedding-limit's own 429?
-      const stub = env.USER_STATE.getByName(tenantObjectName({ orgId: user.orgId, userId: user.userId }));
+      const stub = exports.UserState.getByName(tenantObjectName({ orgId: user.orgId, userId: user.userId }));
       for (let i = 0; i < 60; i++) {
         expect((await stub.checkEmbeddingRateLimit()).allowed).toBe(true);
       }

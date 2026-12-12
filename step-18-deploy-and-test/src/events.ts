@@ -8,6 +8,7 @@
 // telling a subscriber) is a separate, later step: src/index.ts enqueues
 // {envelope, eventId} on the EVENTS queue after the transaction commits,
 // and the queue consumer (also in src/index.ts) calls deliverEvent below.
+import { exports } from "cloudflare:workers";
 import type { Client } from "pg";
 import { forTenant } from "./tenant-router";
 import { tenantCompanyObjectName, type TenantContext, type TenantEnvelope } from "./tenant";
@@ -255,7 +256,7 @@ export async function deliverEvent(
 ): Promise<void> {
   const event = await forTenant(tenantCtx, (client) => getEventById(client, envelope.orgId, eventId));
   if (!event) return; // nothing to deliver — defensive only; shouldn't happen for a committed outbox row
-  const stub = tenantCtx.env.COMPANY_EVENTS.getByName(tenantCompanyObjectName({ orgId: envelope.orgId }));
+  const stub = exports.CompanyEvents.getByName(tenantCompanyObjectName({ orgId: envelope.orgId }));
   const subscriptions = await stub.listSubscriptions();
   for (const subscription of subscriptions) {
     if (!subscription.webhookUrl) continue; // "interested" only — polls list_recent_events instead

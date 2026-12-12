@@ -4,19 +4,20 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "predev": "npm run build:widgets && npm run build:skills",
-    "dev": "wrangler dev",
+    "generate": "npm run build:widgets && npm run build:skills",
     "build:widgets": "tsx scripts/build-widgets.ts",
     "build:skills": "tsx scripts/build-skills.ts",
-    "typecheck": "wrangler types && tsc",
-    "pretest": "npm run build:widgets && npm run build:skills",
+    "predev": "npm run generate",
+    "dev": "cf dev",
+    "typecheck": "cf workers types && tsc",
+    "pretest": "npm run generate",
     "test": "vitest run",
-    "build": "npm run build:widgets && npm run build:skills",
     "deploy": "npm run deploy:staging",
-    "deploy:staging": "npm run build && wrangler deploy --env staging",
-    "deploy:production": "npm run build && wrangler deploy --env production",
-    "d1:migrate:staging": "wrangler d1 migrations apply DB --env staging --remote",
-    "d1:migrate:production": "wrangler d1 migrations apply DB --env production --remote",
+    "deploy:staging": "npm run generate && cf deploy --mode staging",
+    "deploy:production": "npm run generate && cf deploy --mode production",
+    "d1:migrate:local": "cf d1 migrations apply 6427bdae-a7c3-43e3-9243-17c07d8eeea1 --local",
+    "d1:migrate:staging": "cf d1 migrations apply 6427bdae-a7c3-43e3-9243-17c07d8eeea1 --mode staging",
+    "d1:migrate:production": "cf d1 migrations apply 156617c9-8c71-4e1c-9241-c4b714c28ead --mode production",
     "migrate": "tsx --env-file=.dev.vars scripts/migrate.ts",
     "migrate:production": "tsx --env-file=.dev.vars.production scripts/migrate.ts",
     "seed:company": "tsx --env-file=.dev.vars scripts/seed-company.ts",
@@ -34,6 +35,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "2.0.3",
     "@cloudflare/vitest-plugin": "1.10.3",
     "@modelcontextprotocol/ext-apps": "^2.0.4",
     "@types/node": "26.6.11",
@@ -42,12 +44,12 @@
     "@types/react-dom": "^19.3.0",
     "auth": "1.7.30",
     "better-sqlite3": "13.2.0",
+    "cf": "1.1.0",
     "esbuild": "^0.28.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
-    "vitest": "5.1.2",
-    "wrangler": "4.171.0"
+    "vitest": "5.1.2"
   }
 }

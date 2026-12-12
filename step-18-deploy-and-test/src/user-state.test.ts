@@ -1,6 +1,7 @@
 // Step 11, prompts 3-7: the UserState Durable Object (src/user-state.ts) —
 // draft orders built over several tool calls, an exact per-user rate
 // limit, and the tenant isolation that makes both safe to trust.
+import { exports } from "cloudflare:workers";
 import { env, runDurableObjectAlarm, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { createAuthorizedUser } from "./test-auth-helpers";
@@ -131,8 +132,8 @@ describe("tenant isolation: the object is named from the verified caller, never 
     const nameA = `org:company-a:user:${sharedUserId}`;
     const nameB = `org:company-b:user:${sharedUserId}`;
 
-    const stubA = env.USER_STATE.getByName(nameA);
-    const stubB = env.USER_STATE.getByName(nameB);
+    const stubA = exports.UserState.getByName(nameA);
+    const stubB = exports.UserState.getByName(nameB);
 
     await stubA.addToDraft("customer-a", { productId: "product-a", quantity: 1 });
 
@@ -143,8 +144,8 @@ describe("tenant isolation: the object is named from the verified caller, never 
   });
 
   it("a rate limit set in one user's object never affects another user's", async () => {
-    const stubA = env.USER_STATE.getByName(`org:rl-a:user:${crypto.randomUUID()}`);
-    const stubB = env.USER_STATE.getByName(`org:rl-b:user:${crypto.randomUUID()}`);
+    const stubA = exports.UserState.getByName(`org:rl-a:user:${crypto.randomUUID()}`);
+    const stubB = exports.UserState.getByName(`org:rl-b:user:${crypto.randomUUID()}`);
 
     for (let i = 0; i < 20; i++) {
       const result = await stubA.checkRateLimit();
@@ -161,7 +162,7 @@ describe("tenant isolation: the object is named from the verified caller, never 
 
 describe("rate limit: exact under truly simultaneous calls", () => {
   it("lets exactly 20 of 25 concurrent calls through, never more", async () => {
-    const stub = env.USER_STATE.getByName(`org:concurrent:user:${crypto.randomUUID()}`);
+    const stub = exports.UserState.getByName(`org:concurrent:user:${crypto.randomUUID()}`);
     // Promise.all fires all 25 calls before any of them resolves — this is
     // the "truly simultaneous" case the README's prompt 7 and this step's
     // practice question 1 ask for, as opposed to 25 calls awaited one at a
@@ -178,7 +179,7 @@ describe("rate limit: exact under truly simultaneous calls", () => {
 
 describe("embedding rate limit: its own budget, separate from the write limit (step 16, prompt 6)", () => {
   it("exhausting the write limit leaves the embedding budget untouched, and vice versa", async () => {
-    const stub = env.USER_STATE.getByName(`org:embed-rl:user:${crypto.randomUUID()}`);
+    const stub = exports.UserState.getByName(`org:embed-rl:user:${crypto.randomUUID()}`);
 
     for (let i = 0; i < 20; i++) {
       expect((await stub.checkRateLimit()).allowed).toBe(true);
@@ -192,7 +193,7 @@ describe("embedding rate limit: its own budget, separate from the write limit (s
   });
 
   it("the embedding limit is looser (60/minute) and exhausts on its own schedule", async () => {
-    const stub = env.USER_STATE.getByName(`org:embed-rl-2:user:${crypto.randomUUID()}`);
+    const stub = exports.UserState.getByName(`org:embed-rl-2:user:${crypto.randomUUID()}`);
 
     for (let i = 0; i < 60; i++) {
       const result = await stub.checkEmbeddingRateLimit();
@@ -210,7 +211,7 @@ describe("embedding rate limit: its own budget, separate from the write limit (s
 
 describe("alarm: a stale draft is cleared", () => {
   it("clears the draft when the alarm fires, as if a day had passed untouched", async () => {
-    const stub = env.USER_STATE.getByName(`org:alarm-test:user:${crypto.randomUUID()}`);
+    const stub = exports.UserState.getByName(`org:alarm-test:user:${crypto.randomUUID()}`);
     await stub.addToDraft("some-customer", { productId: "some-product", quantity: 1 });
     expect(await stub.viewDraft()).not.toBeNull();
 

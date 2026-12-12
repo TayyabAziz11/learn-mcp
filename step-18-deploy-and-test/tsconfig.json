@@ -1,8 +1,10 @@
 {
   "compilerOptions": {
     "target": "es2022",
-    "lib": ["es2022"],
-    "module": "es2022",
+    "lib": [
+      "es2022"
+    ],
+    "module": "esnext",
     "moduleResolution": "bundler",
     "isolatedModules": true,
     "strict": true,
@@ -11,7 +13,14 @@
     "resolveJsonModule": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
-    "types": ["./worker-configuration.d.ts", "node", "@cloudflare/vitest-plugin/types"]
+    "types": [
+      "node",
+      "@cloudflare/vitest-plugin/types"
+    ],
+    "allowImportingTsExtensions": true
   },
-  "include": ["src/**/*.ts", "worker-configuration.d.ts"]
+  "include": [
+    "src/**/*.ts",
+    ".cloudflare/types"
+  ]
 }

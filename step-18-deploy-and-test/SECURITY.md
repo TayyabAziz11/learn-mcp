@@ -267,7 +267,7 @@ exist.
    https URL) and its `subscribe_to_events` test (the same check wired
    into the real tool, not just the helper in isolation).
 8. **Secrets — audited and a rotation runbook added in prompt 6.**
-   `BETTER_AUTH_SECRET` is a Wrangler secret, never committed; the
+   `BETTER_AUTH_SECRET` is a Worker secret, never committed; the
    module-scope placeholder fallback (`MISSING_BETTER_AUTH_SECRET`) fails
    closed (every `/mcp` request is refused) rather than failing open if
    it's ever unset, which is the right default but is only as good as the
@@ -294,12 +294,13 @@ exist.
      `.dev.vars.example`):
      - `BETTER_AUTH_SECRET` — generate a new one (`node -e
        "console.log(require('crypto').randomBytes(32).toString('base64'))"`),
-       `wrangler secret put BETTER_AUTH_SECRET`, redeploy. Signs sessions and
+       `npx cf workers secrets update BETTER_AUTH_SECRET --mode <env>` (typed
+       by hand, once per environment), redeploy. Signs sessions and
        JWTs: every existing session and access token is invalidated the
        moment the new secret is live, so do this at low traffic and expect
        every connected client to need a fresh sign-in.
-     - `CONFIRMATION_SEAL_KEY` — same generation command, `wrangler secret
-       put CONFIRMATION_SEAL_KEY`, redeploy. Any sealed confirmation token
+     - `CONFIRMATION_SEAL_KEY` — same generation command, `npx cf workers secrets
+       update CONFIRMATION_SEAL_KEY --mode <env>`, redeploy. Any sealed confirmation token
        already in flight (the 300-second window `confirmations.ts` mints)
        fails to verify after rotation and the caller just sees "missing,
        altered, expired" and starts over — no data risk, a human retries.
@@ -314,13 +315,14 @@ exist.
        least-privilege `app_user` role (`db/migrations/0005`) — rotating
        that role's actual password needs two matching steps, not one:
        reset it in the Neon console, **then** update both the Hyperdrive
-       config (`wrangler hyperdrive update <id> --connection-string=...`)
+       config (`npx cf hyperdrive update`, run by hand since it holds the
+       password; each environment has its own config)
        and `.dev.vars` to match. Forgetting the Hyperdrive side leaves
        production broken (it keeps the old password) while local dev
        works, or vice versa — update them in the same sitting.
      - `GOOGLE_CLIENT_SECRET` — regenerate in Google Cloud Console (APIs &
-       Services → Credentials → the OAuth client), `wrangler secret put
-       GOOGLE_CLIENT_SECRET`, redeploy. Google sign-in only; email/password
+       Services → Credentials → the OAuth client), `npx cf workers secrets update
+       GOOGLE_CLIENT_SECRET --mode <env>`, redeploy. Google sign-in only; email/password
        sign-in is unaffected.
      - `WORKERS_AI_API_TOKEN` — revoke and recreate in the Cloudflare
        dashboard (My Profile → API Tokens), update `.dev.vars`. Used only by
