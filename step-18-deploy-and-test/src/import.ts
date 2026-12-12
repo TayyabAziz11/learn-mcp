@@ -132,7 +132,7 @@ export function batchRows<T>(rows: T[], batchSize: number): T[][] {
 
 export const IMPORT_BATCH_SIZE = 50;
 
-/** The shape of every message on the learn-mcp-step-18-order-imports
+/** The shape of every message on the order-imports
  * queue (and, forwarded unchanged, its dead-letter queue). Carries the
  * step 7 tenant envelope, never a bare orgId/userId the model could have
  * supplied — see AGENTS.md's "Background work" rule. */

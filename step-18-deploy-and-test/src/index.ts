@@ -2156,13 +2156,14 @@ export default {
     )(request);
   },
 
-  // Dispatches by queue name: learn-mcp-step-18-order-imports (and its
-  // dead-letter queue) goes to processImportQueueBatch, and
-  // learn-mcp-step-18-events (and its own dead-letter queue) goes to
-  // processEventsQueueBatch — wrangler.jsonc binds this one Worker as the
-  // consumer of all four (see that file's "queues" comment).
+  // Dispatches by queue name: "...-order-imports" (and its dead-letter
+  // queue) goes to processImportQueueBatch, and "...-events" (and its own
+  // dead-letter queue) goes to processEventsQueueBatch. Matched on the
+  // suffix, not a full name, because each environment's queue names differ
+  // (learn-mcp-step-18-events in production, learn-mcp-step-18-staging-events
+  // in staging and dev); this one Worker consumes all four in each.
   async queue(batch: MessageBatch<unknown>, env: Env): Promise<void> {
-    if (batch.queue.startsWith("learn-mcp-step-18-events")) {
+    if (/-events(-dlq)?$/.test(batch.queue)) {
       await processEventsQueueBatch(batch as MessageBatch<EventDeliveryMessage>, env);
     } else {
       await processImportQueueBatch(batch as MessageBatch<ImportBatchMessage>, env);

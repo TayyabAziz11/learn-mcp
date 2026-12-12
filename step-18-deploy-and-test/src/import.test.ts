@@ -192,7 +192,7 @@ describe("the queue consumer: idempotent writes, refusal, and the dead-letter qu
       ],
     };
 
-    const first = await deliverBatch("learn-mcp-step-18-order-imports", [message]);
+    const first = await deliverBatch("learn-mcp-step-18-staging-order-imports", [message]);
     expectAllAcked(first.result, first.messageIds);
 
     const afterFirst = await withTenantConnection(env.DATABASE_URL, admin.orgId, (client) =>
@@ -214,7 +214,7 @@ describe("the queue consumer: idempotent writes, refusal, and the dead-letter qu
     // Redeliver the exact same batch — Queues delivers at least once, so
     // this must happen without creating a second order or double-counting
     // the row (this step's practice question 1).
-    const second = await deliverBatch("learn-mcp-step-18-order-imports", [message]);
+    const second = await deliverBatch("learn-mcp-step-18-staging-order-imports", [message]);
     expectAllAcked(second.result, second.messageIds);
 
     const afterSecond = await withTenantConnection(env.DATABASE_URL, admin.orgId, (client) =>
@@ -268,7 +268,7 @@ describe("the queue consumer: idempotent writes, refusal, and the dead-letter qu
         },
       ],
     };
-    const { result, messageIds } = await deliverBatch("learn-mcp-step-18-order-imports", [message]);
+    const { result, messageIds } = await deliverBatch("learn-mcp-step-18-staging-order-imports", [message]);
     expectAllAcked(result, messageIds);
 
     // The only write this row can cause: one customer, with the injected
@@ -325,7 +325,7 @@ describe("the queue consumer: idempotent writes, refusal, and the dead-letter qu
         },
       ],
     };
-    const { result, messageIds } = await deliverBatch("learn-mcp-step-18-order-imports", [message]);
+    const { result, messageIds } = await deliverBatch("learn-mcp-step-18-staging-order-imports", [message]);
     expectAllAcked(result, messageIds);
 
     const status = await withTenantConnection(env.DATABASE_URL, user.orgId, (client) =>
@@ -368,7 +368,7 @@ describe("the queue consumer: idempotent writes, refusal, and the dead-letter qu
         },
       ],
     };
-    const { result, messageIds } = await deliverBatch("learn-mcp-step-18-order-imports", [message]);
+    const { result, messageIds } = await deliverBatch("learn-mcp-step-18-staging-order-imports", [message]);
     expectAllAcked(result, messageIds);
 
     const status = await withTenantConnection(env.DATABASE_URL, user.orgId, (client) =>
@@ -401,7 +401,7 @@ describe("the queue consumer: idempotent writes, refusal, and the dead-letter qu
         },
       ],
     };
-    const { result, messageIds } = await deliverBatch("learn-mcp-step-18-order-imports-dlq", [message]);
+    const { result, messageIds } = await deliverBatch("learn-mcp-step-18-staging-order-imports-dlq", [message]);
     expectAllAcked(result, messageIds);
 
     const status = await withTenantConnection(env.DATABASE_URL, admin.orgId, (client) =>
