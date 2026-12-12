@@ -4,7 +4,8 @@ dist/
 coverage/
 *.log
 
-# Cloudflare Wrangler local state
+# Cloudflare CLI (cf) build output and generated types, and local runtime state
+.cloudflare/
 .wrangler/
 
 # Generated at test time by vitest.config.ts (a copy of wrangler.jsonc with
@@ -31,3 +32,6 @@ src/skills.generated.ts
 
 # OS and editor clutter
 .DS_Store
+
+# Hyperdrive request with a database password (docs/cloudflare-cli-with-your-agent.md)
+hyperdrive.json
