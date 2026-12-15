@@ -91,10 +91,17 @@ describe("audit_log: one row per tools/call, written centrally", () => {
 
     await callTool(alice.accessToken, "list_my_companies");
 
+    // Wait until Alice's row really exists (the write is in waitUntil), or
+    // the check below would pass simply because there is nothing to find.
+    expect(await auditRowsFor(alice.orgId, "list_my_companies")).toHaveLength(1);
+
     // Filters only by user_id, not org_id — if RLS weren't forcing
     // org_id = current_setting('app.tenant_id') on every row regardless of
     // the query's own WHERE clause, this would still find Alice's row.
-    const rows = await withTenantConnection(env.DATABASE_URL, bob.orgId, (client) =>
+    // Connect as app_user (the Hyperdrive binding's role, the one deployed
+    // tools use), not env.DATABASE_URL: that is the Neon owner, which has
+    // BYPASSRLS and would see every company's rows.
+    const rows = await withTenantConnection(env.HYPERDRIVE.connectionString, bob.orgId, (client) =>
       client.query<AuditRow>("SELECT user_id, tool_name, result FROM audit_log WHERE user_id = $1", [alice.userId]),
     );
     expect(rows.rows).toHaveLength(0);
