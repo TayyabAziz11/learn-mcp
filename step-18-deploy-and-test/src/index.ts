@@ -538,7 +538,7 @@ function createServer(): McpServer {
     {
       title: "Create an order",
       description:
-        "Place a new order for your own company: a customer id and one or more line items (product id and quantity), shown as an interactive receipt where the user can adjust quantities and place another order themselves. Prices are copied from the product catalog at the moment the order is placed, so a later catalog price change never rewrites this order's total. Validates the customer and every product belong to your company before writing anything.",
+        "Place a new order for your own company in one call. Use this when the user gives the whole order in one message (a customer and the items to order); for an order the user builds up over several messages, use add_to_draft and submit_draft instead. Takes a customer id and one or more line items (product id and quantity), shown as an interactive receipt where the user can adjust quantities and place another order themselves. Prices are copied from the product catalog at the moment the order is placed, so a later catalog price change never rewrites this order's total. Validates the customer and every product belong to your company before writing anything.",
       _meta: { ui: { resourceUri: ORDER_FORM_RESOURCE_URI } },
       inputSchema: z.object({
         customerId: z.uuid().describe("The customer placing the order."),
@@ -1258,7 +1258,7 @@ function createServer(): McpServer {
     {
       title: "Add to draft order",
       description:
-        "Add a line item to your own in-progress draft order, building it up over several messages. Set customerId on any call to set (or change) who the order is for; call this again with more line items before calling submit_draft. The draft is kept per user, not per conversation, so view_draft/submit_draft see the same draft from a later message too.",
+        "Add a line item to your own in-progress draft order, building it up over several messages. Use this only when the user says they will add more items later or wants to build the order step by step; for a complete order given in one message, use create_order instead. Set customerId on any call to set (or change) who the order is for; call this again with more line items before calling submit_draft. The draft is kept per user, not per conversation, so view_draft/submit_draft see the same draft from a later message too.",
       inputSchema: z.object({
         customerId: z.uuid().optional().describe("The customer this order is for. Optional on later calls."),
         productId: z.uuid().describe("The product to add."),
