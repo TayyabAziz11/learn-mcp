@@ -207,3 +207,76 @@ stayed open.
 `generate_sales_report` (prompt 24), and `approve_report` being preceded by a
 status check (prompt 26). Prompt 21 depends on prompt order (20 clears the
 draft), and prompt 22's CSV has the wrong column order for the importer.
+
+### Re-run of the five misses on the sharpened descriptions (staging, commit `984da94`)
+
+After sharpening the descriptions (commit `984da94`, deployed to staging by CI
+and the connector's tools list refreshed), the five missed prompts were sent
+again in a fresh claude.ai chat:
+
+| # | Expected tool | Result | What Claude did |
+| --- | --- | --- | --- |
+| 2 | `answer_business_question` | PASS (fixed) | Returned the monthly totals as a list, no chart |
+| 21 | `submit_draft` | PASS (fixed) | Called it directly; the server returned a clear "no draft" error |
+| 22 | `bulk_import_orders` | still a miss | With the corrected CSV it still asked whether that was the whole file before running an import it cannot undo. Left as is: pausing before an irreversible bulk write is defensible, and the description is not nudged to skip it |
+| 24 | `start_sales_report` | PASS (fixed) | |
+| 26 | `approve_report` | not run | claude.ai free-plan message limit reached ("out of free messages until 3:30 PM") |
+
+Four prompts of the 30 were re-tested; the other 25 prompts that passed on
+`cff03c0` were **not** re-run on `984da94`, so the sharpened descriptions
+could in principle have moved one of them. The release gate needs a full
+30-prompt pass recorded against the code being released, so a complete
+re-run on the final commit is still to do (with prompt 26), plus Claude
+Desktop and ChatGPT.
+
+## Step 18: staging run in ChatGPT (2026-12-15)
+
+The same 30 prompts against staging (`learn-mcp-step-18-staging`, commit
+`984da94`, sharpened descriptions), through ChatGPT's custom MCP server
+(Plugins → Add custom MCP server, OAuth). ChatGPT asked for no tool approvals
+(its default permission runs the tools straight away). Each prompt's tool
+choice was checked against the server's `audit_log` (ChatGPT's user is a
+different user id from the Claude run), plus ChatGPT's own reply where the
+server rejects a call before logging it.
+
+**ChatGPT: 30/30 (100%).**
+
+| # | Expected tool | Result | Evidence |
+| --- | --- | --- | --- |
+| 1 | `describe_schema` | PASS | audit_log |
+| 2, 3 | `answer_business_question` | PASS | audit_log (both) |
+| 4 | `compare_designs` | PASS | audit_log |
+| 5 | `list_orders` | PASS | audit_log; orders table widget rendered (screenshot 05) |
+| 6 | `get_sales_summary` | PASS | audit_log; revenue chart widget rendered (screenshot 06) |
+| 7 | `create_order` | PASS | audit_log (error, as expected: placeholder customer id) |
+| 8 | `search_sales_policy` | PASS | audit_log |
+| 9 | `find_products` | PASS | audit_log |
+| 10 | `add_policy_document` | PASS | audit_log |
+| 11, 12, 13 | `list_company_members`, `list_my_companies`, `get_company_settings` | PASS | audit_log (re-sent once: the first three attempts stayed in the message box unsent, so they never ran) |
+| 14 | `update_company_settings` | PASS | audit_log |
+| 15 | `update_company_playbook` | PASS | audit_log |
+| 16 | `invite_member` | PASS | audit_log |
+| 17 | `remove_member` | PASS | audit_log (error, as expected: no such member) |
+| 18, 19, 20 | `add_to_draft`, `view_draft`, `clear_draft` | PASS | audit_log |
+| 21 | `submit_draft` | PASS | audit_log (error: draft already cleared; it called the tool, not `view_draft` alone) |
+| 22 | `bulk_import_orders` | PASS | audit_log (ran with the corrected CSV; ChatGPT did not pause to confirm, unlike Claude) |
+| 23 | `get_import_status` | PASS | ChatGPT's reply: server rejected the fake id as an invalid UUID before logging (re-run in a fresh chat) |
+| 24 | `start_sales_report` | PASS | audit_log |
+| 25 | `get_report_status` | PASS | ChatGPT's reply: fake id rejected as an invalid UUID |
+| 26 | `approve_report` | PASS | ChatGPT's reply: "Not approved", fake id rejected as an invalid UUID |
+| 27 | `generate_sales_report` | PASS | audit_log; task-status widget rendered, "Waiting for your confirmation" (screenshot 27) |
+| 28 | `subscribe_to_events` | PASS | audit_log (run in a fresh chat; the first chat hit ChatGPT's free-plan "Context window full" limit and never sent 28 to 30) |
+| 29 | `unsubscribe_from_events` | PASS | audit_log |
+| 30 | `list_recent_events` | PASS | audit_log |
+
+Prompts 23, 25 and 26 use made-up report/import ids. The server's input
+schema rejects those as invalid UUIDs before the call is logged, so for
+these three the pass rests on ChatGPT's own account of the call it made,
+not an `audit_log` row.
+
+**Differences between the two clients:** ChatGPT chose the expected tool
+everywhere, including the three prompts that need a status check first
+(21, 22, 26) where Claude hesitated; Claude asked a clarifying question
+before the irreversible bulk import (22). ChatGPT runs write tools with no
+approval step, so it ran `update_company_settings`, `invite_member` and the
+bulk import without asking.
