@@ -340,7 +340,7 @@ function createServer(): McpServer {
     {
       title: "Answer a sales business question",
       description:
-        "Answer one of a fixed set of named sales questions by running a pre-written, parameterized query scoped to your own company. This never runs model-supplied SQL — pick the question whose description best matches what the user asked.\n\nAvailable questions:\n" +
+        "Answer one of a fixed set of named sales questions by running a pre-written, parameterized query scoped to your own company. This never runs model-supplied SQL — pick the question whose description best matches what the user asked. Use this for plain numbers and short lists: revenue for each month, the top 5 products or customers, units sold. If the user asks for a chart or graph, or for the full breakdown of every product or customer, use get_sales_summary instead.\n\nAvailable questions:\n" +
         Object.entries(BUSINESS_QUESTIONS)
           .map(([name, q]) => `- ${name}: ${q.description}`)
           .join("\n"),
@@ -498,7 +498,7 @@ function createServer(): McpServer {
     {
       title: "Get a sales summary",
       description:
-        "Total revenue for your own company, grouped by month, product or customer — every one, shown as an interactive bar chart. Use this for a full ranking or breakdown; use list_orders to browse individual orders, or answer_business_question's top_products_by_revenue or best_customers_by_revenue for a quick top-5 instead of the full list.",
+        "Total revenue for your own company, grouped by month, product or customer — every one, shown as an interactive bar chart. Use this only when the user asks for a chart, graph or visual, or for the full ranking or breakdown of every product or customer. For plain monthly revenue totals or a quick top-5, use answer_business_question (monthly_revenue, top_products_by_revenue, best_customers_by_revenue); to browse individual orders, use list_orders.",
       _meta: { ui: { resourceUri: SALES_CHART_RESOURCE_URI } },
       inputSchema: z.object({
         groupBy: z.enum(["month", "product", "customer"]).describe("How to group the revenue totals."),
@@ -1376,7 +1376,7 @@ function createServer(): McpServer {
     {
       title: "Submit draft order",
       description:
-        "Submit your own in-progress draft order as a real order for your company. Requires a customer and at least one line item (set with add_to_draft). Safe to call again after a failed or uncertain attempt: it never creates a second order for the same draft.",
+        "Submit your own in-progress draft order as a real order for your company. Call this directly when the user says the draft is ready to place: if the draft is empty or has no customer, it returns a clear error, so there is no need to call view_draft first. Requires a customer and at least one line item (set with add_to_draft). Safe to call again after a failed or uncertain attempt: it never creates a second order for the same draft.",
       inputSchema: z.object({}),
       outputSchema: z.object({
         orderId: z.string(),
@@ -1591,7 +1591,7 @@ function createServer(): McpServer {
     {
       title: "Start a yearly sales report",
       description:
-        "Start generating a sales report for one calendar year, in the background: totals by month, by product, and by customer. Returns a report id right away — call get_report_status with it to watch progress. Once the totals are ready, a company admin must call approve_report before the report is published.",
+        "Start generating a sales report for one calendar year, in the background: totals by month, by product, and by customer. Use this for an ordinary single-year report request. If the user wants a range of years, or wants to watch the run as a task and cancel it, use generate_sales_report instead. Returns a report id right away — call get_report_status with it to watch progress. Once the totals are ready, a company admin must call approve_report before the report is published.",
       inputSchema: z.object({
         year: z.number().int().min(2000).max(2100).describe("The calendar year to report on, e.g. 2026."),
       }),
@@ -1722,7 +1722,7 @@ function createServer(): McpServer {
     {
       title: "Approve a sales report",
       description:
-        "Approve a sales report that is waiting for approval, so it can be published. Admins only. The actual publish step re-checks you're still an admin and the report's starter is still a member at that moment, so a demotion after this call can still stop the report from publishing.",
+        "Approve a sales report that is waiting for approval, so it can be published. Admins only. Call this directly when the user says they have reviewed a report and want it approved or published: it checks that the report exists, belongs to your company and is waiting for approval, and returns a clear error otherwise, so there is no need to call get_report_status first. The actual publish step re-checks you're still an admin and the report's starter is still a member at that moment, so a demotion after this call can still stop the report from publishing.",
       inputSchema: z.object({
         reportId: z.uuid().describe("The reportId returned by start_sales_report."),
       }),
@@ -1784,7 +1784,7 @@ function createServer(): McpServer {
     {
       title: "Generate a sales report",
       description:
-        "Start generating a sales report for one calendar year, or — for clients that support the MCP Tasks extension — a range of years, as a task you can track with tasks/get, cancel with tasks/cancel, and whose result tasks/get returns once published. A range covering more than one year needs your confirmation first (the task moves to input_required); answer it with tasks/update. Clients without Tasks support get the same report id back as start_sales_report, to poll with get_report_status — start_sales_report and get_report_status keep working unchanged either way. Once the totals are ready, a company admin must call approve_report before the report is published.",
+        "Use this when the user wants a sales report covering a range of years, or wants to watch the run as a task and be able to cancel it; for an ordinary single-year report, use start_sales_report. Start generating a sales report for one calendar year, or — for clients that support the MCP Tasks extension — a range of years, as a task you can track with tasks/get, cancel with tasks/cancel, and whose result tasks/get returns once published. A range covering more than one year needs your confirmation first (the task moves to input_required); answer it with tasks/update. Clients without Tasks support get the same report id back as start_sales_report, to poll with get_report_status — start_sales_report and get_report_status keep working unchanged either way. Once the totals are ready, a company admin must call approve_report before the report is published.",
       _meta: { ui: { resourceUri: TASK_STATUS_RESOURCE_URI } },
       inputSchema: z.object({
         year: z.number().int().min(2000).max(2100).describe("The first (or only) calendar year to report on."),

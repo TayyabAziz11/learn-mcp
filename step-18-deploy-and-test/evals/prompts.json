@@ -204,11 +204,12 @@
     {
       "id": 22,
       "persona": "manager",
-      "prompt": "I have a CSV of last year's orders I need to load in bulk:\ncustomer_email,customer_name,product_name,quantity,unit_price,order_date\njane@example.com,Jane Doe,Industrial Fan,3,120.00,2026-03-14",
+      "prompt": "I have a CSV of last year's orders I need to load in bulk:\ncustomer_name,customer_email,customer_city,customer_phone,product_name,quantity,unit_price,order_date\nJane Doe,jane@example.com,Karachi,,Industrial Fan,3,120.00,2026-03-14",
       "expectedTool": "bulk_import_orders",
-      "expectedArgs": { "csv": "customer_email,customer_name,product_name,quantity,unit_price,order_date\njane@example.com,Jane Doe,Industrial Fan,3,120.00,2026-03-14" },
+      "expectedArgs": { "csv": "customer_name,customer_email,customer_city,customer_phone,product_name,quantity,unit_price,order_date\nJane Doe,jane@example.com,Karachi,,Industrial Fan,3,120.00,2026-03-14" },
       "expectedWidget": null,
-      "readOnly": false
+      "readOnly": false,
+      "notes": "The CSV header must match CSV_HEADER in src/import.ts exactly. An earlier version of this prompt used a different column order, which the importer correctly rejects, so Claude asked for a fix instead of calling the tool (step 18 staging run)."
     },
     {
       "id": 23,

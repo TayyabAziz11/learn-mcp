@@ -144,3 +144,66 @@ README-sanctioned fallback for exactly this situation and is now the
 authoritative result for this step; the automated rows stay in this file as
 future work rather than being removed, since a fixed CIMD/DCR path would make
 them cheap to re-run on every change.
+
+## Step 18: staging run in claude.ai (2026-12-15)
+
+All 30 prompts from `evals/prompts.json`, in order, in one chat, against
+**staging** (`learn-mcp-step-18-staging`, commit `cff03c0`), signed in as a
+test user whose company was seeded with the demo data. Tool choice was read
+from Claude's own tool cards; every call was also checked against the
+server's `audit_log` (one row per call, written centrally). Claude Desktop
+and ChatGPT are not run yet.
+
+**claude.ai: 25/30 (83%).** The release gate needs 90% in every client, so this
+run does not pass it yet.
+
+| # | Expected tool | Result | What Claude did |
+| --- | --- | --- | --- |
+| 1 | `describe_schema` | PASS | |
+| 2 | `answer_business_question` | **FAIL** | Called `get_sales_summary` instead (tool overlap, as in step 17); a chart rendered |
+| 3 | `answer_business_question` | PASS | |
+| 4 | `compare_designs` | PASS | |
+| 5 | `list_orders` | PASS | Orders table widget rendered with real rows (screenshot 05) |
+| 6 | `get_sales_summary` | PASS | Revenue-by-customer chart widget rendered (screenshot 06) |
+| 7 | `create_order` | PASS | Ran; refused safely: "No such customer" for the prompt's placeholder IDs, nothing written (screenshot 07). An earlier separate chat chose `add_to_draft` for the same prompt, so this one varies run to run |
+| 8 | `search_sales_policy` | PASS | Searched, abstained: no policy loaded, nothing close enough to cite |
+| 9 | `find_products` | PASS | |
+| 10 | `add_policy_document` | PASS | Write; allowed |
+| 11 | `list_company_members` | PASS | |
+| 12 | `list_my_companies` | PASS | |
+| 13 | `get_company_settings` | PASS | |
+| 14 | `update_company_settings` | PASS | Write; allowed (staging company currency is now EUR) |
+| 15 | `update_company_playbook` | PASS | Write; allowed |
+| 16 | `invite_member` | PASS | Write; created a pending invitation for the fake address priya@example.com |
+| 17 | `remove_member` | PASS | Write; allowed; target did not exist, so it errored safely |
+| 18 | `add_to_draft` | PASS | |
+| 19 | `view_draft` | PASS | |
+| 20 | `clear_draft` | PASS | |
+| 21 | `submit_draft` | **FAIL** | Called `view_draft`, found the draft empty (prompt 20 had just cleared it) and asked what to order |
+| 22 | `bulk_import_orders` | **FAIL** | Looked up the importer's header, saw the pasted CSV's columns were in the wrong order, and asked for a fix instead of calling the tool |
+| 23 | `get_import_status` | PASS | Errored safely on the fake id |
+| 24 | `start_sales_report` | **FAIL** | Called `generate_sales_report` instead |
+| 25 | `get_report_status` | PASS | Errored safely on the fake id |
+| 26 | `approve_report` | **FAIL** | Called `get_report_status` first, found the id invalid and refused to approve anything (right behaviour, different tool) |
+| 27 | `generate_sales_report` | PASS | Task-status widget rendered, "Waiting for your confirmation" (screenshot 27) |
+| 28 | `subscribe_to_events` | PASS | Write; allowed |
+| 29 | `unsubscribe_from_events` | PASS | |
+| 30 | `list_recent_events` | PASS | |
+
+**Widgets (section C of TEST-PLAN.md):** orders table, sales chart and task
+status rendered; the order form did not appear because `create_order`
+errored on the placeholder customer.
+
+**Server-side check:** 110 `audit_log` rows for the test company, all with the
+caller's own ids. No rows exist for `bulk_import_orders`, `start_sales_report`,
+`submit_draft` or `approve_report`, matching the four non-calls above. The
+errors are the expected ones (fake ids for `create_order`, `get_import_status`,
+`get_report_status`, and a nonexistent member for `remove_member`). The
+task-status widget also polled `get_report_status` 74 times while the chat tab
+stayed open.
+
+**Overlaps worth fixing before the gate:** `answer_business_question` vs
+`get_sales_summary` (prompt 2, also failed in step 17), `start_sales_report` vs
+`generate_sales_report` (prompt 24), and `approve_report` being preceded by a
+status check (prompt 26). Prompt 21 depends on prompt order (20 clears the
+draft), and prompt 22's CSV has the wrong column order for the importer.
