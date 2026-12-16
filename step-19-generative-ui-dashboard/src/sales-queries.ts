@@ -296,8 +296,11 @@ export async function getSalesSummary(
 // and active customers for the period containing `asOf` and the period
 // before it. `period` reaches SQL only as a bound value that the tool's
 // Zod enum has already limited to month, quarter or year, which are all
-// valid date_trunc units.
+// valid date_trunc units. The period's length is bound separately ($4),
+// because interval syntax has no "quarter" unit ("1 quarter" is rejected).
 export type KpiPeriod = "month" | "quarter" | "year";
+
+const PERIOD_LENGTH: Record<KpiPeriod, string> = { month: "1 month", quarter: "3 months", year: "1 year" };
 
 export interface PeriodKpis {
   from: string;
@@ -311,10 +314,10 @@ export interface PeriodKpis {
 const SALES_KPIS_SQL = `
   WITH bounds AS (
     SELECT
-      date_trunc($2, $3::date)::date                                              AS cur_from,
-      (date_trunc($2, $3::date) + ('1 ' || $2)::interval - interval '1 day')::date AS cur_to,
-      (date_trunc($2, $3::date) - ('1 ' || $2)::interval)::date                    AS prev_from,
-      (date_trunc($2, $3::date) - interval '1 day')::date                         AS prev_to
+      date_trunc($2, $3::date)::date                                     AS cur_from,
+      (date_trunc($2, $3::date) + $4::interval - interval '1 day')::date AS cur_to,
+      (date_trunc($2, $3::date) - $4::interval)::date                    AS prev_from,
+      (date_trunc($2, $3::date) - interval '1 day')::date                AS prev_to
   ),
   order_totals AS (
     SELECT o.order_id, o.order_date, o.customer_id, SUM(oi.quantity * oi.unit_price) AS total
@@ -366,7 +369,7 @@ export async function getSalesKpis(
   period: KpiPeriod,
   asOf: string,
 ): Promise<{ current: PeriodKpis; previous: PeriodKpis }> {
-  const { rows } = await client.query<KpiRow>(SALES_KPIS_SQL, [orgId, period, asOf]);
+  const { rows } = await client.query<KpiRow>(SALES_KPIS_SQL, [orgId, period, asOf, PERIOD_LENGTH[period]]);
   const current = rows.find((r) => r.which === "current");
   const previous = rows.find((r) => r.which === "previous");
   if (!current || !previous) throw new Error("getSalesKpis: expected a current and a previous row");
