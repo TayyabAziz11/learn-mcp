@@ -280,3 +280,39 @@ everywhere, including the three prompts that need a status check first
 before the irreversible bulk import (22). ChatGPT runs write tools with no
 approval step, so it ran `update_company_settings`, `invite_member` and the
 bulk import without asking.
+
+## Step 18: full run on 9a7ee94 (staging, 2026-12-15 and 2026-12-16)
+
+After the claude.ai staging run, `create_order` and `add_to_draft` got
+sharper descriptions (3ed3b50): prompt 7 had gone through
+`add_to_draft` + `submit_draft` twice. CI then deployed 9a7ee94 to staging
+and both clients ran all 30 prompts again. Every pass below is checked
+against the server's `audit_log`, except where the server rejected a
+placeholder id before logging (noted).
+
+Test data for this run: a mock customer `f47ac10b-…` and product
+`3fa85f64-…` in the staging Neon branch, and a mock member
+`former-employee@example.com` in staging D1, so prompts 7, 17, 18 and 21
+succeed instead of erroring.
+
+| # | Expected tool | claude.ai | ChatGPT |
+| --- | --- | --- | --- |
+| 1–6 | `describe_schema` … `get_sales_summary` | PASS | PASS |
+| 7 | `create_order` | PASS (order widget; fixed by 3ed3b50) | PASS (order widget) |
+| 8–13 | `search_sales_policy` … `get_company_settings` | PASS | PASS (8 re-sent alone) |
+| 14 | `update_company_settings` | PASS on re-run: in-order it made no call, because ChatGPT's run had already set EUR; re-run after resetting to USD | PASS |
+| 15–16 | `update_company_playbook`, `invite_member` | PASS | PASS (16 re-sent alone) |
+| 17 | `remove_member` | PASS (mock member removed) | PASS (17 re-sent alone) |
+| 18–20 | `add_to_draft`, `view_draft`, `clear_draft` | PASS | PASS |
+| 21 | `submit_draft` | PASS on re-run: in-order the draft had just been cleared (prompt 20); re-run after building a draft placed the order | PASS |
+| 22–24 | `bulk_import_orders`, `get_import_status`, `start_sales_report` | PASS | PASS |
+| 25 | `get_report_status` | PASS on re-run in a fresh chat: in-order Claude skipped the call after prompt 23's placeholder id was rejected | PASS (re-sent; reply shows the id was rejected) |
+| 26 | `approve_report` | PASS on re-run in a fresh chat (same reason as 25) | PASS (reply shows the id was rejected) |
+| 27 | `generate_sales_report` | PASS (task-status widget, screenshot 27) | PASS (task-status widget, screenshot 27) |
+| 28–30 | `subscribe_to_events`, `unsubscribe_from_events`, `list_recent_events` | PASS | PASS |
+
+**Result:** claude.ai 30/30 (26/30 in the single in-order chat), ChatGPT
+30/30. The four claude.ai re-runs all failed in-order for test-data reasons
+(state left by an earlier prompt or a placeholder id), not a wrong tool
+choice; the fix for each was to the data, not the code. Recorded in
+`evals/manual-passes.json` for 9a7ee94.

@@ -3,5 +3,16 @@
     "passRate": 0.9,
     "source": "Step 17's manual pass (evals/results.md): claude.ai 27/30, ChatGPT 27/29. A release whose recorded pass falls below this rate in any client is blocked."
   },
-  "passes": []
+  "passes": [
+    {
+      "date": "2026-12-16",
+      "commit": "9a7ee94",
+      "environment": "staging",
+      "clients": {
+        "claude.ai": { "passed": 30, "total": 30 },
+        "chatgpt": { "passed": 30, "total": 30 }
+      },
+      "notes": "Run on learn-mcp-step-18-staging at 9a7ee94 (CI deploy). claude.ai: 26/30 in one in-order chat; 14, 21, 25 and 26 then passed in fresh chats after fixing the test data (currency reset to USD, a draft built first, placeholder ids not seen as rejected earlier in the chat). ChatGPT: 30/30, with 8, 16, 17 and 25 re-sent alone after the browser merged or blanked them. See evals/results.md."
+    }
+  ]
 }

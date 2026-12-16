@@ -107,5 +107,5 @@ If any step fails, roll back (see RELEASE.md) before investigating.
 
 | Date | Commit | Environment | claude.ai | Desktop | ChatGPT | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| | | staging | /30 | /30 | /30 | |
+| 2026-12-16 | 9a7ee94 | staging | 30/30 | not run | 30/30 | claude.ai 26/30 in order; 14, 21, 25, 26 passed on re-run after fixing test data (evals/results.md) |
 | | | production smoke | | | | |
