@@ -99,14 +99,14 @@ commit, and fix forward through the normal pipeline.
 
 ## 7. Practice rollback (do this once, on staging)
 
-- [ ] Deploy a harmless change to staging so it has two versions.
-- [ ] Run `npx cf workers versions list --worker learn-mcp-step-18-staging`.
-- [ ] Roll staging back to the older version with `deployments create` above.
-- [ ] Confirm in the logs that requests are now served by the older version
+- [x] Deploy a harmless change to staging so it has two versions.
+- [x] Run `npx cf workers versions list --worker learn-mcp-step-18-staging`.
+- [x] Roll staging back to the older version with `deployments create` above.
+- [x] Confirm in the logs that requests are now served by the older version
       (its version id appears in the deployment list), and call one tool in a
       client.
-- [ ] Re-deploy the latest build through the pipeline.
-- [ ] Write in NOTES.md how long it took and what you checked.
+- [x] Re-deploy the latest build through the pipeline.
+- [x] Write in NOTES.md how long it took and what you checked.
 
 ## Changelog
 

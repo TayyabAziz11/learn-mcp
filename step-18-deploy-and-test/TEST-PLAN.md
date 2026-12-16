@@ -108,4 +108,4 @@ If any step fails, roll back (see RELEASE.md) before investigating.
 | Date | Commit | Environment | claude.ai | Desktop | ChatGPT | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-16 | 9a7ee94 | staging | 30/30 | not run | 30/30 | claude.ai 26/30 in order; 14, 21, 25, 26 passed on re-run after fixing test data (evals/results.md) |
-| | | production smoke | | | | |
+| 2026-12-16 | 1494413 | production smoke | pass | not run | not run | CI deploy (Worker version 8177809b). No token → 401 with resource metadata; OAuth sign-in via CIMD; `describe_schema` and `list_orders` ok (new company, 0 orders); both in Workers Logs as `result: ok`, only the known Postgres socket-close noise (screenshot claude-production-smoke.png) |

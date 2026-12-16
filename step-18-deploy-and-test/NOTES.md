@@ -128,3 +128,32 @@ and falls back to compiling, which needs Visual Studio's C++ tools. No code
 or test imports it, and step 17's install has no compiled binary for it
 either, so this step installs with `npm ci --ignore-scripts`. CI on Ubuntu
 is unaffected.
+
+## Rollback practice on staging (RELEASE.md §7), 2026-12-16
+
+Staging already had several versions from CI deploys, so no extra "harmless
+change" was needed.
+
+| Time (UTC) | Action |
+| --- | --- |
+| 06:19:52 | Listed deployments and versions. Serving: `eadd97fc` (commit 1494413). Previous: `e6bcb7d3` (commit 9a7ee94, same server code). |
+| 06:20:39 | `npx cf workers deployments create --worker learn-mcp-step-18-staging --strategy percentage --versions '[{"version_id":"e6bcb7d3-…","percentage":100}]'`. Deployment list showed `e6bcb7d3@100`. |
+| 06:21 | Called `list_my_companies` from ChatGPT (Stockroom Step 18 Staging): returned my company, role admin. |
+| 06:21:41 | Workers Logs for the last 4 minutes: all 8 requests had `scriptVersion` `e6bcb7d3`, including the `list_my_companies` call with `result: ok`. |
+| 06:21:59 | Rolled forward to the pipeline-built `eadd97fc` with the same command; deployment list showed `eadd97fc@100`. |
+
+**How long it took:** under one minute from the rollback command to the old
+version serving traffic; about two minutes for the whole drill including
+the checks.
+
+**What I checked:** the active deployment in `deployments list`, the
+`scriptVersion` on every log line after the switch, and one real tool call
+in a client.
+
+**What I'd note for a real incident:** I rolled forward with
+`deployments create` pointing at the version CI had already built and
+tested, rather than re-running the pipeline. Re-running it would redeploy
+the same commit and also re-run `deploy-production`, which needs approval
+again. No secrets had changed between the two versions, so Cloudflare's
+secret check did not block the rollback. No migrations differed, so the
+database needed nothing.
