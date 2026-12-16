@@ -12,6 +12,8 @@
   --border: #e5e5e5;
   --accent: #2563eb;
   --row-hover: #f5f5f5;
+  --positive: #15803d;
+  --negative: #b91c1c;
   color-scheme: light;
 }
 
@@ -22,6 +24,8 @@
   --border: #333333;
   --accent: #60a5fa;
   --row-hover: #262626;
+  --positive: #4ade80;
+  --negative: #f87171;
   color-scheme: dark;
 }
 
@@ -107,4 +111,149 @@ table.data-table .num {
 .error-text {
   color: #dc2626;
   font-size: 13px;
+}
+
+/* ---- Widget library (widgets/shared/components) ---- */
+
+.widget-title {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.row-between {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.stack > * + * {
+  margin-top: 14px;
+}
+
+.card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+/* KPI cards wrap onto more rows in a narrow host instead of squashing. */
+.kpi-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.kpi-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.kpi-value {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+
+.kpi-change {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.kpi-change.up {
+  color: var(--positive);
+}
+
+.kpi-change.down {
+  color: var(--negative);
+}
+
+.bar {
+  margin-bottom: 10px;
+}
+
+.bar-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  margin-bottom: 3px;
+}
+
+.bar-track,
+.progress-track {
+  background: var(--row-hover);
+  border-radius: 4px;
+  height: 8px;
+  overflow: hidden;
+}
+
+.bar-fill,
+.progress-fill {
+  background: var(--accent);
+  border-radius: 4px;
+  height: 8px;
+}
+
+.progress-track {
+  margin-bottom: 12px;
+}
+
+.progress-fill.indeterminate {
+  width: 35%;
+  animation: progress-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(290%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-fill.indeterminate {
+    animation: none;
+  }
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.field {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.field-label {
+  font-size: 13px;
+}
+
+.field input {
+  font: inherit;
+  width: 80px;
+  text-align: right;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--fg);
 }

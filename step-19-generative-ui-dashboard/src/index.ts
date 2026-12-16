@@ -82,6 +82,7 @@ import {
   runDesignComparison,
   listOrders,
   getSalesSummary,
+  getSalesKpis,
   type BusinessQuestionName,
   type DesignComparisonName,
   type SalesSummaryGroupBy,
@@ -92,10 +93,13 @@ import { replacePolicyDocument } from "./policy-documents";
 import { searchSalesPolicy, findProducts } from "./policy-search";
 import {
   registerWidgets,
+  KPI_CARDS_RESOURCE_URI,
   ORDERS_TABLE_RESOURCE_URI,
+  DATA_TABLE_RESOURCE_URI,
   SALES_CHART_RESOURCE_URI,
   ORDER_FORM_RESOURCE_URI,
   TASK_STATUS_RESOURCE_URI,
+  SALES_REPORT_RESOURCE_URI,
 } from "./widgets";
 import {
   TASKS_EXTENSION_ID,
@@ -276,6 +280,16 @@ function createServer(): McpServer {
   registerWidgets(server);
   registerSkills(server);
 
+  // get_sales_kpis's figures for one period (src/sales-queries.ts).
+  const periodKpisSchema = z.object({
+    from: z.iso.date(),
+    to: z.iso.date(),
+    revenue: z.number(),
+    orders: z.number(),
+    averageOrderValue: z.number(),
+    activeCustomers: z.number(),
+  });
+
   server.registerTool(
     "describe_schema",
     {
@@ -335,15 +349,17 @@ function createServer(): McpServer {
     },
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     "answer_business_question",
     {
       title: "Answer a sales business question",
       description:
-        "Answer one of a fixed set of named sales questions by running a pre-written, parameterized query scoped to your own company. This never runs model-supplied SQL — pick the question whose description best matches what the user asked. Use this for plain numbers and short lists: revenue for each month, the top 5 products or customers, units sold. If the user asks for a chart or graph, or for the full breakdown of every product or customer, use get_sales_summary instead.\n\nAvailable questions:\n" +
+        "Answer one of a fixed set of named sales questions by running a pre-written, parameterized query scoped to your own company, shown as a table. This never runs model-supplied SQL — pick the question whose description best matches what the user asked. Use this for plain numbers and short lists: revenue for each month, the top 5 products or customers, units sold. If the user asks for a chart or graph, or for the full breakdown of every product or customer, use get_sales_summary instead; for this period's headline numbers compared with the last, use get_sales_kpis.\n\nAvailable questions:\n" +
         Object.entries(BUSINESS_QUESTIONS)
           .map(([name, q]) => `- ${name}: ${q.description}`)
           .join("\n"),
+      _meta: { ui: { resourceUri: DATA_TABLE_RESOURCE_URI } },
       inputSchema: z.object({
         question: z.enum(businessQuestionNames).describe("Which named business question to answer."),
       }),
@@ -358,7 +374,6 @@ function createServer(): McpServer {
         idempotentHint: true,
         openWorldHint: false,
       },
-      scopeChallenge: needsRead,
     },
     async ({ question }) => {
       const caller = getCaller();
@@ -376,7 +391,59 @@ function createServer(): McpServer {
         structuredContent: { question, rows },
       };
     },
-  );
+  ).update({ scopeChallenge: needsRead });
+
+  registerAppTool(
+    server,
+    "get_sales_kpis",
+    {
+      title: "Get headline sales numbers",
+      description:
+        "Your own company's headline numbers for one month, quarter or year (revenue, number of orders, average order value and active customers), each compared with the period before, shown as KPI cards. Use this when the user asks how the business is doing, for a quick overview, or to compare this period with the last one. For a chart broken down by month, product or customer use get_sales_summary; to see individual orders use list_orders.",
+      _meta: { ui: { resourceUri: KPI_CARDS_RESOURCE_URI } },
+      inputSchema: z.object({
+        period: z.enum(["month", "quarter", "year"]).describe("Which period to summarize."),
+        asOf: z.iso
+          .date()
+          .optional()
+          .describe("A date inside the period to show (YYYY-MM-DD). Defaults to today, so 'this month' needs no date."),
+      }),
+      outputSchema: z.object({
+        period: z.enum(["month", "quarter", "year"]),
+        current: periodKpisSchema,
+        previous: periodKpisSchema,
+      }),
+      annotations: {
+        title: "Get headline sales numbers",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ period, asOf }) => {
+      const caller = getCaller();
+      const day = asOf ?? new Date().toISOString().slice(0, 10);
+      const { current, previous } = await forTenant(caller, (client) =>
+        getSalesKpis(client, caller.orgId, period, day),
+      );
+      return {
+        content: [
+          {
+            type: "text",
+            text:
+              `This ${period} (${current.from} to ${current.to}): revenue ${current.revenue.toFixed(2)}, ` +
+              `${current.orders} orders, average order ${current.averageOrderValue.toFixed(2)}, ` +
+              `${current.activeCustomers} active customers. ` +
+              `Previous ${period} (${previous.from} to ${previous.to}): revenue ${previous.revenue.toFixed(2)}, ` +
+              `${previous.orders} orders, average order ${previous.averageOrderValue.toFixed(2)}, ` +
+              `${previous.activeCustomers} active customers.`,
+          },
+        ],
+        structuredContent: { period, current, previous },
+      };
+    },
+  ).update({ scopeChallenge: needsRead });
 
   server.registerTool(
     "compare_designs",
@@ -1293,11 +1360,13 @@ function createServer(): McpServer {
     },
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     "view_draft",
     {
       title: "View draft order",
-      description: "Show your own in-progress draft order, if one exists.",
+      description: "Show your own in-progress draft order, if one exists, as an order card listing its products and quantities. Use this when the user asks what is in their draft or basket; to place an order in one go use create_order.",
+      _meta: { ui: { resourceUri: ORDER_FORM_RESOURCE_URI } },
       inputSchema: z.object({}),
       outputSchema: z.object({ draft: draftOutputSchema.nullable() }),
       annotations: {
@@ -1307,7 +1376,6 @@ function createServer(): McpServer {
         idempotentHint: true,
         openWorldHint: false,
       },
-      scopeChallenge: needsRead,
     },
     async () => {
       const caller = getCaller();
@@ -1323,7 +1391,7 @@ function createServer(): McpServer {
         structuredContent: { draft: draft ? toDraftOutput(draft) : null },
       };
     },
-  );
+  ).update({ scopeChallenge: needsRead });
 
   server.registerTool(
     "clear_draft",
@@ -1523,12 +1591,14 @@ function createServer(): McpServer {
     },
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     "get_import_status",
     {
       title: "Get bulk import status",
       description:
-        "Check progress on a bulk order import you started with bulk_import_orders: how many rows are done, how many failed and why, and whether it's finished. Only shows imports you started yourself.",
+        "Check progress on a bulk order import you started with bulk_import_orders: how many rows are done, how many failed and why, and whether it's finished, shown as a live progress card that updates until the import finishes. Only shows imports you started yourself.",
+      _meta: { ui: { resourceUri: TASK_STATUS_RESOURCE_URI } },
       inputSchema: z.object({
         importId: z.uuid().describe("The importId returned by bulk_import_orders."),
       }),
@@ -1549,7 +1619,6 @@ function createServer(): McpServer {
         idempotentHint: true,
         openWorldHint: false,
       },
-      scopeChallenge: needsRead,
     },
     async ({ importId }) => {
       const caller = getCaller();
@@ -1584,7 +1653,7 @@ function createServer(): McpServer {
         structuredContent: { ...status, finished },
       };
     },
-  );
+  ).update({ scopeChallenge: needsRead });
 
   server.registerTool(
     "start_sales_report",
@@ -1640,12 +1709,14 @@ function createServer(): McpServer {
     },
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     "get_report_status",
     {
       title: "Get sales report status",
       description:
-        "Check progress on a sales report started with start_sales_report or generate_sales_report: whether it's still running, waiting on a multi-year confirmation, waiting for a company admin's approval, published, cancelled, or refused and why. Visible to anyone in your company, not only whoever started it, since the admin who approves a report may be someone else.",
+        "Check progress on a sales report started with start_sales_report or generate_sales_report: whether it's still running, waiting on a multi-year confirmation, waiting for a company admin's approval, published, cancelled, or refused and why, shown as a report card with the totals by month, product and customer once it is finished. Visible to anyone in your company, not only whoever started it, since the admin who approves a report may be someone else.",
+      _meta: { ui: { resourceUri: SALES_REPORT_RESOURCE_URI } },
       inputSchema: z.object({
         reportId: z.uuid().describe("The reportId returned by start_sales_report."),
       }),
@@ -1677,7 +1748,6 @@ function createServer(): McpServer {
         idempotentHint: true,
         openWorldHint: false,
       },
-      scopeChallenge: needsRead,
     },
     async ({ reportId }) => {
       const caller = getCaller();
@@ -1715,7 +1785,7 @@ function createServer(): McpServer {
         },
       };
     },
-  );
+  ).update({ scopeChallenge: needsRead });
 
   server.registerTool(
     "approve_report",

@@ -1,10 +1,8 @@
-// Widget for the get_sales_summary tool. Renders a simple horizontal bar
-// chart — CSS bars, no charting library — since this is a single-series
-// revenue breakdown, not a case that needs a full charting dependency.
+// Widget for get_sales_summary: one revenue breakdown as a bar chart.
 import { createRoot } from "react-dom/client";
-import { useEffect, useState } from "react";
-import { App } from "../shared/ext-apps-shim";
-import { formatDate, formatMoney } from "../shared/format";
+import { BarChart, WidgetMessage } from "../shared/components";
+import { formatMonth } from "../shared/format";
+import { useApp } from "../shared/use-app";
 
 type GroupBy = "month" | "product" | "customer";
 
@@ -13,102 +11,41 @@ interface SalesSummaryResult {
   rows: Record<string, unknown>[];
 }
 
-interface Bar {
-  key: string;
-  label: string;
-  revenue: number;
-}
-
-// The server returns a human-readable summary as content[0].text (e.g. "No
-// data yet, grouped by month.") and the actual data as structuredContent —
-// the widget must read structuredContent, never try to JSON.parse the text.
+// The data is in structuredContent; content[0].text is only a summary for
+// the model, so the widget never parses it.
 function isSalesSummaryResult(value: unknown): value is SalesSummaryResult {
   return !!value && typeof value === "object" && Array.isArray((value as SalesSummaryResult).rows);
 }
 
-// month rows are { month, revenue }; product/customer rows are { label,
-// revenue } — normalized here so the rest of the component doesn't care.
-function toBars(result: SalesSummaryResult): Bar[] {
+// Month rows are { month, revenue }; product and customer rows are
+// { label, revenue }. Normalized here so BarChart sees one shape.
+function toBars(result: SalesSummaryResult) {
   return result.rows.map((row, i) => {
-    const rawLabel = (row.label as string | undefined) ?? (row.month as string | undefined) ?? String(i);
-    const label = result.groupBy === "month" ? formatDate(`${rawLabel}-01`) : rawLabel;
+    const raw = (row.label as string | undefined) ?? (row.month as string | undefined) ?? String(i);
     return {
       key: String(row.month ?? row.label ?? i),
-      label,
-      revenue: Number(row.revenue) || 0,
+      label: result.groupBy === "month" ? formatMonth(raw) : raw,
+      value: Number(row.revenue) || 0,
     };
   });
 }
 
 function SalesChart() {
-  const [bars, setBars] = useState<Bar[] | null>(null);
-  const [groupBy, setGroupBy] = useState<GroupBy | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const instance = new App({ name: "SalesChart", version: "0.1.0" }, {}, { autoResize: true });
-
-    instance.ontoolresult = ({ structuredContent }) => {
-      const result = structuredContent;
-      if (!isSalesSummaryResult(result)) {
-        setError("Could not read the sales summary result.");
-        return;
-      }
-      setError(null);
-      setGroupBy(result.groupBy);
-      setBars(toBars(result));
-    };
-
-    const applyTheme = () => {
-      const theme = instance.getHostContext()?.theme;
-      document.documentElement.classList.toggle("dark", theme === "dark");
-    };
-    instance.onhostcontextchanged = applyTheme;
-
-    instance.connect().then(applyTheme);
-  }, []);
-
-  if (error) {
-    return <p className="error-text">{error}</p>;
+  const { result } = useApp("SalesChart");
+  if (!result) return <WidgetMessage kind="waiting">Waiting for the sales summary…</WidgetMessage>;
+  if (!isSalesSummaryResult(result.structuredContent)) {
+    return <WidgetMessage kind="error">{result.text ?? "Could not read the sales summary."}</WidgetMessage>;
   }
-
-  if (!bars || bars.length === 0) {
-    return <p className="muted">{bars ? "No revenue yet." : "Waiting for get_sales_summary result…"}</p>;
-  }
-
-  const max = Math.max(...bars.map((b) => b.revenue), 1);
-
+  const summary = result.structuredContent;
+  // Months read best in calendar order; rankings by size are already sorted.
   return (
-    <div>
-      <p className="muted" style={{ margin: "0 0 10px" }}>
-        Revenue by {groupBy}
-      </p>
-      {bars.map((bar) => (
-        <div key={bar.key} style={{ marginBottom: 10 }}>
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              fontSize: 12,
-              marginBottom: 3,
-            }}
-          >
-            <span>{bar.label}</span>
-            <span style={{ fontVariantNumeric: "tabular-nums" }}>{formatMoney(String(bar.revenue))}</span>
-          </div>
-          <div style={{ background: "var(--row-hover)", borderRadius: 4, height: 8 }}>
-            <div
-              style={{
-                width: `${(bar.revenue / max) * 100}%`,
-                background: "var(--accent)",
-                borderRadius: 4,
-                height: 8,
-              }}
-            />
-          </div>
-        </div>
-      ))}
-    </div>
+    <BarChart
+      title={`Revenue by ${summary.groupBy}`}
+      bars={toBars(summary)}
+      format="money"
+      maxBars={summary.groupBy === "month" ? 24 : 12}
+      emptyText="No revenue yet."
+    />
   );
 }
 

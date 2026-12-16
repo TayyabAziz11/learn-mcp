@@ -1,24 +1,23 @@
-// Widget for the create_order tool. There's no list_products/list_customers
-// tool to build a picker from (find_products needs a free-text search
-// query, not a flat listing), so this widget doesn't try to be a full
-// "start from scratch" order form. Instead it shows the receipt for the
-// order the model just placed, and lets the user adjust quantities and
-// place another order with the same customer and products by calling
-// create_order again directly via app.callServerTool — demonstrating a
-// widget-initiated write, not just a display.
+// Widget for create_order and view_draft.
+//
+// - After create_order it shows the receipt and lets the user adjust the
+//   quantities and place another order for the same customer and products,
+//   by calling create_order directly (a widget-initiated write).
+// - After view_draft it shows the draft order kept in the user's Durable
+//   Object (step 11), read-only: submitting a draft stays a model decision
+//   through submit_draft, so the user confirms it in the conversation.
+//
+// There's no list_products/list_customers tool to build a picker from, so
+// this is not a "start from scratch" order form.
 import { createRoot } from "react-dom/client";
 import { useCallback, useEffect, useState } from "react";
-import { App } from "../shared/ext-apps-shim";
+import { DataTable, Field, Form, WidgetMessage } from "../shared/components";
 import { formatDate, formatMoney } from "../shared/format";
+import { toToolResult, useApp, type AppInstance } from "../shared/use-app";
 
 interface LineItem {
   productId: string;
   quantity: number;
-}
-
-interface CreateOrderInput {
-  customerId: string;
-  lineItems: LineItem[];
 }
 
 interface CreateOrderResult {
@@ -27,151 +26,111 @@ interface CreateOrderResult {
   total: string;
 }
 
-// On success the server puts the receipt data in structuredContent (never
-// in content[0].text, which is just a human-readable summary). On failure
-// there's no structuredContent — content[0].text has the actual message.
-function errorTextOf(content: { type: string; text?: string }[] | undefined): string | undefined {
-  return content?.find((c) => c.type === "text")?.text;
+interface ViewDraftResult {
+  draft: { draftId: string; customerId: string | null; lineItems: LineItem[] } | null;
 }
 
 function isCreateOrderResult(value: unknown): value is CreateOrderResult {
   return !!value && typeof value === "object" && typeof (value as CreateOrderResult).orderId === "string";
 }
 
+function isViewDraftResult(value: unknown): value is ViewDraftResult {
+  return !!value && typeof value === "object" && "draft" in value;
+}
+
+function DraftView({ draft }: { draft: ViewDraftResult["draft"] }) {
+  if (!draft || draft.lineItems.length === 0) {
+    return <WidgetMessage kind="empty">No draft order in progress.</WidgetMessage>;
+  }
+  return (
+    <div>
+      <DataTable<LineItem>
+        title="Draft order"
+        columns={[
+          { key: "productId", label: "Product" },
+          { key: "quantity", label: "Quantity", format: "count" },
+        ]}
+        rows={draft.lineItems}
+        rowKey={(li) => li.productId}
+      />
+      <p className="muted">
+        {draft.customerId ? `Customer ${draft.customerId}. ` : "No customer chosen yet. "}
+        Ask in the chat to add items or submit the draft.
+      </p>
+    </div>
+  );
+}
+
 function OrderForm() {
-  const [app, setApp] = useState<InstanceType<typeof App> | null>(null);
-  const [customerId, setCustomerId] = useState<string | null>(null);
+  const { app, input, result, setResult } = useApp("OrderForm");
   const [lineItems, setLineItems] = useState<LineItem[]>([]);
-  const [receipt, setReceipt] = useState<CreateOrderResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
+  // Start the editable quantities from what the model ordered.
   useEffect(() => {
-    const instance = new App({ name: "OrderForm", version: "0.1.0" }, {}, { autoResize: true });
-
-    instance.ontoolinput = ({ arguments: args }) => {
-      const input = args as Partial<CreateOrderInput> | undefined;
-      if (input?.customerId) setCustomerId(input.customerId);
-      if (input?.lineItems) setLineItems(input.lineItems.map((li) => ({ ...li })));
-    };
-
-    instance.ontoolresult = ({ content, structuredContent, isError }) => {
-      if (isError) {
-        setError(errorTextOf(content) ?? "The order could not be placed.");
-        setReceipt(null);
-        return;
-      }
-      const result = structuredContent;
-      if (!isCreateOrderResult(result)) {
-        setError("Could not read the order result.");
-        return;
-      }
-      setError(null);
-      setReceipt(result);
-    };
-
-    const applyTheme = () => {
-      const theme = instance.getHostContext()?.theme;
-      document.documentElement.classList.toggle("dark", theme === "dark");
-    };
-    instance.onhostcontextchanged = applyTheme;
-
-    instance.connect().then(() => {
-      applyTheme();
-      setApp(instance);
-    });
-  }, []);
-
-  const setQuantity = useCallback((index: number, quantity: number) => {
-    setLineItems((prev) => prev.map((li, i) => (i === index ? { ...li, quantity } : li)));
-  }, []);
+    const items = input?.lineItems as LineItem[] | undefined;
+    if (items) setLineItems(items.map((li) => ({ ...li })));
+  }, [input]);
 
   const placeAnother = useCallback(async () => {
-    if (!app || !customerId || lineItems.length === 0 || submitting) return;
+    const customerId = input?.customerId as string | undefined;
+    if (!app || !customerId || lineItems.length === 0) return;
     setSubmitting(true);
-    setError(null);
     try {
-      const response = await app.callServerTool({
-        name: "create_order",
-        arguments: { customerId, lineItems },
-      });
-      if (response.isError) {
-        setError(errorTextOf(response.content) ?? "The order could not be placed.");
-        return;
+      const response = await app.callServerTool({ name: "create_order", arguments: { customerId, lineItems } });
+      setResult(toToolResult(response));
+      if (!response.isError && isCreateOrderResult(response.structuredContent)) {
+        tellTheConversation(app, response.structuredContent);
       }
-      const result = response.structuredContent;
-      if (!isCreateOrderResult(result)) {
-        setError("Could not read the order result.");
-        return;
-      }
-      setReceipt(result);
-      sendPlacedMessage(app, result);
     } catch {
-      setError("The order could not be placed.");
+      setResult({ structuredContent: undefined, text: "The order could not be placed.", isError: true });
     } finally {
       setSubmitting(false);
     }
-  }, [app, customerId, lineItems, submitting]);
+  }, [app, input, lineItems, setResult]);
+
+  if (!result) return <WidgetMessage kind="waiting">Waiting for the order…</WidgetMessage>;
+  if (isViewDraftResult(result.structuredContent)) return <DraftView draft={result.structuredContent.draft} />;
+
+  const receipt = !result.isError && isCreateOrderResult(result.structuredContent) ? result.structuredContent : null;
 
   return (
-    <div>
-      {error && <p className="error-text">{error}</p>}
-
-      {receipt && !error && (
-        <p>
-          Order <strong>{receipt.orderId}</strong> placed for{" "}
-          <strong>{formatMoney(receipt.total)}</strong> on {formatDate(receipt.orderDate)}.
+    <div className="stack">
+      {result.isError && <WidgetMessage kind="error">{result.text ?? "The order could not be placed."}</WidgetMessage>}
+      {receipt && (
+        <p style={{ margin: 0 }}>
+          Order <strong>{receipt.orderId}</strong> placed for <strong>{formatMoney(receipt.total)}</strong> on{" "}
+          {formatDate(receipt.orderDate)}.
         </p>
       )}
-
       {lineItems.length > 0 && (
-        <>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Product</th>
-                <th className="num">Quantity</th>
-              </tr>
-            </thead>
-            <tbody>
-              {lineItems.map((item, i) => (
-                <tr key={item.productId}>
-                  <td className="muted">{item.productId}</td>
-                  <td className="num">
-                    <input
-                      type="number"
-                      min={1}
-                      value={item.quantity}
-                      onChange={(e) => setQuantity(i, Math.max(1, Number(e.target.value) || 1))}
-                      style={{ width: 60, textAlign: "right" }}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div style={{ marginTop: 10 }}>
-            <button className="btn btn-primary" onClick={placeAnother} disabled={submitting}>
-              {submitting ? "Placing…" : "Place another order"}
-            </button>
-          </div>
-        </>
+        <Form submitLabel="Place another order" submittingLabel="Placing…" submitting={submitting} onSubmit={placeAnother}>
+          {lineItems.map((item, i) => (
+            <Field key={item.productId} label={<span className="muted">{item.productId}</span>}>
+              <input
+                type="number"
+                min={1}
+                max={100000}
+                value={item.quantity}
+                onChange={(e) => {
+                  const quantity = Math.min(100000, Math.max(1, Number(e.target.value) || 1));
+                  setLineItems((prev) => prev.map((li, j) => (j === i ? { ...li, quantity } : li)));
+                }}
+              />
+            </Field>
+          ))}
+        </Form>
       )}
     </div>
   );
 }
 
-// Lets the conversation know a widget-initiated order went through, without
-// requiring the user to describe it back to the model themselves.
-function sendPlacedMessage(app: InstanceType<typeof App>, result: CreateOrderResult) {
+// Lets the model know a widget-initiated order went through, so the user
+// doesn't have to describe it back.
+function tellTheConversation(app: AppInstance, order: CreateOrderResult) {
   app.sendMessage({
     role: "user",
-    content: [
-      {
-        type: "text",
-        text: `Placed order ${result.orderId} for ${result.total} on ${result.orderDate}.`,
-      },
-    ],
+    content: [{ type: "text", text: `Placed order ${order.orderId} for ${order.total} on ${order.orderDate}.` }],
   });
 }
 

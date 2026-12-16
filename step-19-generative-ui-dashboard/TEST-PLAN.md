@@ -18,7 +18,7 @@ so each gets its own run. Use a test company, never a customer's.
 | --- | --- | --- | --- | --- |
 | A1 | Add the server's `/mcp` URL as a custom connector | | | |
 | A2 | The sign-in page opens and a test user can sign in | | | |
-| A3 | After sign-in the tool list appears (29 tools) | | | |
+| A3 | After sign-in the tool list appears (30 tools) | | | |
 | A4 | A second test user in another company signs in and sees only their own data | | | |
 
 ## B. Tool choice: all 30 prompts
@@ -26,7 +26,7 @@ so each gets its own run. Use a test company, never a customer's.
 Send each prompt in `evals/prompts.json` (exact wording, in order, in one
 long chat) and mark **PASS** if the model chose the expected tool with the
 expected arguments. The file lists the tool and widget each prompt expects,
-and its notes explain known overlaps. These cover all 29 tools:
+and its notes explain known overlaps. These cover 29 of the 30 tools (the 30th, `get_sales_kpis`, is covered by section B2):
 
 `describe_schema`, `answer_business_question`, `compare_designs`,
 `list_orders`, `get_sales_summary`, `create_order`, `search_sales_policy`,
@@ -44,6 +44,19 @@ release gate needs at least **90%** in every client (the baseline from step
 to approve the call, deny it unless you are deliberately testing the
 confirmation flow.
 
+## B2. Dashboard: all 20 prompts (step 19)
+
+Send each prompt in `evals/dashboard-prompts.json`, **each in a fresh chat**:
+these are separate dashboards, not one conversation. Mark **PASS** if the
+model calls the expected tool with the expected arguments **and** the
+expected widget renders (a text-only answer fails). Prompts 3 and 4 (the
+monthly sales review) also need the KPI cards plus a chart or the orders
+table, and a 2 to 4 sentence narrative whose numbers match the widgets.
+
+Totals to record: claude.ai ___/20, ChatGPT ___/20, under `dashboard` in
+`evals/manual-passes.json`. The release gate needs at least **90%** in every
+client, on both B and B2, from the same commit.
+
 ## C. Widgets (each must render, not just return text)
 
 | # | Prompt (prompt number) | Expect | claude.ai | Desktop | ChatGPT |
@@ -52,6 +65,11 @@ confirmation flow.
 | C2 | Revenue chart by customer (6) | Sales chart widget with data | | | |
 | C3 | Place an order (7) | Order form widget pre-filled; submitting it works | | | |
 | C4 | 2024-2026 report, watch it (27) | Task status widget updates its progress | | | |
+| C5 | How are we doing this month? (dashboard 1) | KPI cards, each with its change vs last month | | | |
+| C6 | Five best customers (2) | Business answer table, money formatted | | | |
+| C7 | What's in my draft order? (19) | Order form in draft mode, read-only | | | |
+| C8 | A real import's status (23, with a real importId) | Task status shows rows done/failed and updates | | | |
+| C9 | A finished report (25, with a real reportId) | Sales report widget with three charts | | | |
 
 Check dark mode in each client. If a widget is blank, open the iframe's own
 console: a blocked resource (CSP) is the usual cause.
@@ -96,7 +114,7 @@ in the dashboard, and check:
 A short read-only check, about two minutes, in one client:
 
 1. Open the production `/mcp` URL's connector, sign in as a test user.
-2. List tools (29 should appear).
+2. List tools (30 should appear).
 3. Call `describe_schema` and `list_orders` (read-only) and confirm real
    results and the table widget.
 4. Check the logs for those two calls.

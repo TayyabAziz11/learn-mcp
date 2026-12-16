@@ -290,6 +290,89 @@ export async function getSalesSummary(
   return rows;
 }
 
+// --- Headline numbers (get_sales_kpis, step 19) ---------------------
+//
+// One query for the KPI cards: revenue, order count, average order value
+// and active customers for the period containing `asOf` and the period
+// before it. `period` reaches SQL only as a bound value that the tool's
+// Zod enum has already limited to month, quarter or year, which are all
+// valid date_trunc units.
+export type KpiPeriod = "month" | "quarter" | "year";
+
+export interface PeriodKpis {
+  from: string;
+  to: string;
+  revenue: number;
+  orders: number;
+  averageOrderValue: number;
+  activeCustomers: number;
+}
+
+const SALES_KPIS_SQL = `
+  WITH bounds AS (
+    SELECT
+      date_trunc($2, $3::date)::date                                              AS cur_from,
+      (date_trunc($2, $3::date) + ('1 ' || $2)::interval - interval '1 day')::date AS cur_to,
+      (date_trunc($2, $3::date) - ('1 ' || $2)::interval)::date                    AS prev_from,
+      (date_trunc($2, $3::date) - interval '1 day')::date                         AS prev_to
+  ),
+  order_totals AS (
+    SELECT o.order_id, o.order_date, o.customer_id, SUM(oi.quantity * oi.unit_price) AS total
+    FROM orders o
+    JOIN order_items oi ON oi.org_id = o.org_id AND oi.order_id = o.order_id
+    CROSS JOIN bounds b
+    WHERE o.org_id = $1
+      AND o.order_date BETWEEN b.prev_from AND b.cur_to
+    GROUP BY o.order_id, o.order_date, o.customer_id
+  )
+  SELECT
+    p.which,
+    p.from_date::text                         AS from_date,
+    p.to_date::text                           AS to_date,
+    COALESCE(SUM(t.total), 0)::float8         AS revenue,
+    COUNT(t.order_id)::int                    AS orders,
+    COUNT(DISTINCT t.customer_id)::int        AS active_customers
+  FROM bounds b
+  CROSS JOIN LATERAL (VALUES
+    ('current',  b.cur_from,  b.cur_to),
+    ('previous', b.prev_from, b.prev_to)
+  ) AS p(which, from_date, to_date)
+  LEFT JOIN order_totals t ON t.order_date BETWEEN p.from_date AND p.to_date
+  GROUP BY p.which, p.from_date, p.to_date`;
+
+interface KpiRow {
+  which: "current" | "previous";
+  from_date: string;
+  to_date: string;
+  revenue: number;
+  orders: number;
+  active_customers: number;
+}
+
+function toPeriodKpis(row: KpiRow): PeriodKpis {
+  return {
+    from: row.from_date,
+    to: row.to_date,
+    revenue: Math.round(row.revenue * 100) / 100,
+    orders: row.orders,
+    averageOrderValue: row.orders === 0 ? 0 : Math.round((row.revenue / row.orders) * 100) / 100,
+    activeCustomers: row.active_customers,
+  };
+}
+
+export async function getSalesKpis(
+  client: Client,
+  orgId: string,
+  period: KpiPeriod,
+  asOf: string,
+): Promise<{ current: PeriodKpis; previous: PeriodKpis }> {
+  const { rows } = await client.query<KpiRow>(SALES_KPIS_SQL, [orgId, period, asOf]);
+  const current = rows.find((r) => r.which === "current");
+  const previous = rows.find((r) => r.which === "previous");
+  if (!current || !previous) throw new Error("getSalesKpis: expected a current and a previous row");
+  return { current: toPeriodKpis(current), previous: toPeriodKpis(previous) };
+}
+
 // --- Flat-vs-normalized design comparisons --------------------------
 //
 // staging.flat_sales is a shared teaching fixture, not scoped to any one

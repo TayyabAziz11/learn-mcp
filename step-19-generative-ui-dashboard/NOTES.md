@@ -29,3 +29,81 @@ production until step 19's own staging pass is recorded.
 
 `.dev.vars` is new for this step, with a freshly generated
 `BETTER_AUTH_SECRET` and `CONFIRMATION_SEAL_KEY`.
+
+First deploy: `learn-mcp-step-19-staging` was new, so its required secrets
+had to come with its first deploy (`npx cf deploy --mode staging
+--secrets-file <file>`, run by hand from a git-ignored file of freshly
+generated values, then deleted). CI's later deploys reuse them. Production
+needs the same once.
+
+## The dashboard design (build prompt 2)
+
+The dashboard is not one fixed screen. Each widget belongs to one tool, and
+the model builds the dashboard for a request by choosing which tools to
+call; each call renders its widget in the chat. A widget is a view of one
+tool's `structuredContent`, so the same tool still answers in plain text in
+a client without widgets.
+
+### Ten intents
+
+| # | The user asks | Tools (skill) | Widgets |
+| --- | --- | --- | --- |
+| 1 | "How are we doing this month?" | `get_sales_kpis(month)` | KPI cards |
+| 2 | "Give me a monthly sales review with recommendations" | monthly-sales-review skill: `get_sales_kpis`, `get_sales_summary(month)`, `list_orders(this month)` | KPI cards, sales chart, orders table, then a short narrative |
+| 3 | "Chart revenue by product" | `get_sales_summary(product)` | Sales chart |
+| 4 | "Who are our five best customers?" | `answer_business_question(best_customers_by_revenue)` | Business answer table |
+| 5 | "Show last month's orders for Karachi Foods" | `list_orders(customerId, dates)` | Orders table, with Load more |
+| 6 | "Compare this quarter with last quarter" | `get_sales_kpis(quarter)` | KPI cards with the change |
+| 7 | "Order 20 units of rice for Lahore Traders" | `find_products`, then `create_order` | Order form (receipt, place another) |
+| 8 | "What's in my draft order?" | `view_draft` (the user's Durable Object) | Order form, draft mode |
+| 9 | "How is my order import going?" | `get_import_status` (the queue) | Task status: rows done and failed, updating |
+| 10 | "Show the 2025 report" / "make one for 2024 to 2026" | `get_report_status` / `generate_sales_report` (the Workflow) | Sales report / task status, updating |
+
+So the widgets draw on every store the server has: Neon (1 to 7), the
+user's Durable Object (8), the queue (9) and the Workflow (10).
+
+### The widget library (build prompt 3)
+
+`widgets/shared/components/`: `KpiCard`/`KpiRow`, `DataTable`, `BarChart`,
+`Form`/`Field`, `Progress` and `ReportView`, all styled by
+`widgets/shared/theme.css` (light and dark, following the host's theme) and
+formatted by `widgets/shared/format.ts`. `widgets/shared/use-app.ts` is the
+setup every widget repeated before: connect, follow the theme, keep the
+latest input and result. Each of the seven widgets is now a thin wrapper:
+
+| Widget | Components | Tools |
+| --- | --- | --- |
+| `kpi-cards` (new) | `KpiRow` | `get_sales_kpis` |
+| `orders-table` | `DataTable` | `list_orders` |
+| `data-table` (new) | `DataTable`, columns from the rows | `answer_business_question` |
+| `sales-chart` | `BarChart` | `get_sales_summary` |
+| `order-form` | `Form`, `DataTable` | `create_order`, `view_draft` |
+| `task-status` | `Progress`, `ReportView`, `DataTable` | `generate_sales_report`, `get_import_status` |
+| `sales-report` (new) | `ReportView` | `get_report_status` |
+
+Each widget's resource description and its tool's description say what it
+shows and when it fits, because that text is what the model reads when it
+picks. Charts fold anything past their limit into one "Other" bar, and
+tables page at 20 rows, so payloads stay small.
+
+### Wiring (build prompt 4)
+
+- One new tool, `get_sales_kpis` (30 tools now). It is read-only and gets
+  the company only from the verified token, like every other tool. Its one
+  SQL query (`src/sales-queries.ts`) filters on `org_id = $1` as well as
+  row-level security.
+- `answer_business_question`, `view_draft`, `get_import_status` and
+  `get_report_status` gained widgets. Their inputs and behaviour are
+  unchanged.
+- The monthly-sales-review skill now starts with the KPI cards, says which
+  widget each step shows, and keeps the narrative to 2 to 4 sentences.
+
+Tenant isolation: `src/tenant-isolation.test.ts` checks that one company's
+revenue never appears in another's KPI cards, and that the KPI query names
+`org_id` itself. `src/dashboard.test.ts` checks that every dashboard tool
+points at a widget the server really serves as an MCP App.
+
+Evals (build prompt 5): `evals/dashboard-prompts.json` has 20 prompts, two
+per intent, each with the tool, arguments and widget expected. The release
+gate (`scripts/check-eval-gate.ts`) now needs a 90% pass per client on both
+this set and the 30-prompt regression set, from the same commit.

@@ -1,55 +1,90 @@
-// Registers the three ui:// resources that back this server's MCP App
-// widgets. The HTML itself (React + the inlined ext-apps browser bundle)
-// is built by scripts/build-widgets.ts from widgets/*/index.tsx into
-// src/widgets.generated.ts — see that script for why a generated .ts
-// module is used instead of a direct asset import.
+// Registers the ui:// resources behind this server's MCP App widgets: the
+// dashboard's widget library (step 19). Each widget is one tool's view,
+// built from the shared components in widgets/shared/components, so the
+// model composes a dashboard by choosing which tools to call.
+//
+// The HTML itself (React + the inlined ext-apps browser bundle) is built by
+// scripts/build-widgets.ts from widgets/*/index.tsx into
+// src/widgets.generated.ts; see that script for why a generated .ts module
+// is used instead of a direct asset import.
+//
+// The descriptions are written for the model as much as for people: each
+// says what the widget shows and which question it answers, so the model
+// can pick between them.
 import { registerAppResource, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { ORDERS_TABLE_HTML, SALES_CHART_HTML, ORDER_FORM_HTML, TASK_STATUS_HTML } from "./widgets.generated";
+import {
+  DATA_TABLE_HTML,
+  KPI_CARDS_HTML,
+  ORDER_FORM_HTML,
+  ORDERS_TABLE_HTML,
+  SALES_CHART_HTML,
+  SALES_REPORT_HTML,
+  TASK_STATUS_HTML,
+} from "./widgets.generated";
 
+export const KPI_CARDS_RESOURCE_URI = "ui://widgets/kpi-cards.html";
 export const ORDERS_TABLE_RESOURCE_URI = "ui://widgets/orders-table.html";
+export const DATA_TABLE_RESOURCE_URI = "ui://widgets/data-table.html";
 export const SALES_CHART_RESOURCE_URI = "ui://widgets/sales-chart.html";
 export const ORDER_FORM_RESOURCE_URI = "ui://widgets/order-form.html";
 export const TASK_STATUS_RESOURCE_URI = "ui://widgets/task-status.html";
+export const SALES_REPORT_RESOURCE_URI = "ui://widgets/sales-report.html";
+
+const WIDGETS: { name: string; uri: string; description: string; html: string }[] = [
+  {
+    name: "KPI Cards",
+    uri: KPI_CARDS_RESOURCE_URI,
+    description:
+      "Headline numbers for one period (revenue, orders, average order, active customers), each with its change since the previous period. Answers 'how are we doing?'.",
+    html: KPI_CARDS_HTML,
+  },
+  {
+    name: "Orders Table",
+    uri: ORDERS_TABLE_RESOURCE_URI,
+    description: "Pageable table of this company's individual orders. Answers 'show me the orders…'.",
+    html: ORDERS_TABLE_HTML,
+  },
+  {
+    name: "Business Answer Table",
+    uri: DATA_TABLE_RESOURCE_URI,
+    description:
+      "Table answering one named business question (top customers, revenue by category, average order value…). Answers short 'who / which / how many' questions.",
+    html: DATA_TABLE_HTML,
+  },
+  {
+    name: "Sales Chart",
+    uri: SALES_CHART_RESOURCE_URI,
+    description:
+      "Bar chart of revenue broken down by month, product or customer. Answers 'chart / trend / breakdown' questions.",
+    html: SALES_CHART_HTML,
+  },
+  {
+    name: "Order Form",
+    uri: ORDER_FORM_RESOURCE_URI,
+    description:
+      "Receipt for a new order, with editable quantities to place another, or the user's current draft order. Used for placing and reviewing orders.",
+    html: ORDER_FORM_HTML,
+  },
+  {
+    name: "Task Status",
+    uri: TASK_STATUS_RESOURCE_URI,
+    description:
+      "Live progress of background work (a sales report run or an order import), updating until it finishes.",
+    html: TASK_STATUS_HTML,
+  },
+  {
+    name: "Sales Report",
+    uri: SALES_REPORT_RESOURCE_URI,
+    description: "A sales report run's status and, once finished, its totals by month, product and customer.",
+    html: SALES_REPORT_HTML,
+  },
+];
 
 export function registerWidgets(server: McpServer): void {
-  registerAppResource(
-    server,
-    "Orders Table",
-    ORDERS_TABLE_RESOURCE_URI,
-    { description: "Interactive table of this company's orders." },
-    async () => ({
-      contents: [{ uri: ORDERS_TABLE_RESOURCE_URI, mimeType: RESOURCE_MIME_TYPE, text: ORDERS_TABLE_HTML }],
-    }),
-  );
-
-  registerAppResource(
-    server,
-    "Sales Chart",
-    SALES_CHART_RESOURCE_URI,
-    { description: "Chart of this company's revenue, grouped by month, product or customer." },
-    async () => ({
-      contents: [{ uri: SALES_CHART_RESOURCE_URI, mimeType: RESOURCE_MIME_TYPE, text: SALES_CHART_HTML }],
-    }),
-  );
-
-  registerAppResource(
-    server,
-    "Order Form",
-    ORDER_FORM_RESOURCE_URI,
-    { description: "Form to place a new order for this company." },
-    async () => ({
-      contents: [{ uri: ORDER_FORM_RESOURCE_URI, mimeType: RESOURCE_MIME_TYPE, text: ORDER_FORM_HTML }],
-    }),
-  );
-
-  registerAppResource(
-    server,
-    "Task Status",
-    TASK_STATUS_RESOURCE_URI,
-    { description: "Progress and, once finished, the result of a generate_sales_report task." },
-    async () => ({
-      contents: [{ uri: TASK_STATUS_RESOURCE_URI, mimeType: RESOURCE_MIME_TYPE, text: TASK_STATUS_HTML }],
-    }),
-  );
+  for (const widget of WIDGETS) {
+    registerAppResource(server, widget.name, widget.uri, { description: widget.description }, async () => ({
+      contents: [{ uri: widget.uri, mimeType: RESOURCE_MIME_TYPE, text: widget.html }],
+    }));
+  }
 }

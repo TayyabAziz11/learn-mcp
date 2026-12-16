@@ -211,6 +211,50 @@ describe("data matrix: every new tool, tried against the other company's data", 
       await cleanupCompany(bob.orgId);
     }
   }, 60000);
+
+  // Step 19's KPI cards: the headline numbers are company totals, the
+  // easiest place for one company's revenue to leak into another's.
+  it("get_sales_kpis counts only the caller's own company, and gets its own numbers right", async () => {
+    const alice = await seedCompany(`kpi-alice-${crypto.randomUUID()}@karachifoods.test`, {
+      price: 100,
+      quantity: 2,
+    });
+    const bob = await seedCompany(`kpi-bob-${crypto.randomUUID()}@lahoretraders.test`, {
+      price: 777,
+      quantity: 3,
+    });
+
+    try {
+      // Both companies have one order on 2026-03-01 (seedCompany).
+      const month = await callTool(alice.accessToken, "get_sales_kpis", { period: "month", asOf: "2026-03-15" });
+      const kpis = month.result.structuredContent;
+      expect(kpis.current).toEqual({
+        from: "2026-03-01",
+        to: "2026-03-31",
+        revenue: 200,
+        orders: 1,
+        averageOrderValue: 200,
+        activeCustomers: 1,
+      });
+      expect(kpis.previous).toMatchObject({ from: "2026-02-01", to: "2026-02-28", revenue: 0, orders: 0 });
+
+      // The order falls in the previous period when asking about April,
+      // and in the current quarter and year. Bob's 2331 never shows up.
+      const april = await callTool(alice.accessToken, "get_sales_kpis", { period: "month", asOf: "2026-04-10" });
+      expect(april.result.structuredContent.previous.revenue).toBe(200);
+      for (const period of ["quarter", "year"] as const) {
+        const res = await callTool(alice.accessToken, "get_sales_kpis", { period, asOf: "2026-03-15" });
+        expect(res.result.structuredContent.current.revenue).toBe(200);
+        expect(res.result.structuredContent.current.revenue).not.toBe(2331);
+      }
+
+      const bobMonth = await callTool(bob.accessToken, "get_sales_kpis", { period: "month", asOf: "2026-03-15" });
+      expect(bobMonth.result.structuredContent.current.revenue).toBe(2331);
+    } finally {
+      await cleanupCompany(alice.orgId);
+      await cleanupCompany(bob.orgId);
+    }
+  }, 60000);
 });
 
 describe("query-level org_id check (catches what the data matrix can't)", () => {
@@ -240,5 +284,8 @@ describe("query-level org_id check (catches what the data matrix can't)", () => 
     expect(salesQueriesSrc).toContain("WHERE oi.org_id = $1");
     expect(salesQueriesSrc).toContain("WHERE o.org_id = $1");
     expect(salesQueriesSrc).toContain('conditions = ["o.org_id = $1"]');
+    // get_sales_kpis (step 19).
+    const kpisSql = salesQueriesSrc.match(/SALES_KPIS_SQL = `([\s\S]*?)`/)?.[1] ?? "";
+    expect(kpisSql).toMatch(/WHERE o\.org_id = \$1/);
   });
 });

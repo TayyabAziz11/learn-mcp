@@ -1,137 +1,106 @@
-// Widget for generate_sales_report. Shows a task's progress and, once it
-// completes, the finished report — the same data get_report_status/tasks/get
-// expose, just polled from inside the widget instead of the model re-calling
-// a tool. Polls get_report_status (not the Tasks protocol's own tasks/get:
-// app.callServerTool only reaches ordinary MCP tools) every few seconds
-// until the status is terminal.
+// Widget for background work the user wants to watch:
+// - generate_sales_report (a Workflow run, step 13): polls
+//   get_report_status until the run ends, then shows the report.
+// - get_import_status (a queued bulk import, step 12): rows done and
+//   failed, polled until the import finishes.
+// It polls ordinary tools because app.callServerTool can't reach the Tasks
+// protocol's own tasks/get.
 import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
-import { App } from "../shared/ext-apps-shim";
-import { formatMoney } from "../shared/format";
+import { DataTable, Progress, ReportView, REPORT_TERMINAL, WidgetMessage, isReportResult, type ReportResult } from "../shared/components";
+import { formatCount } from "../shared/format";
+import { useApp } from "../shared/use-app";
 
-type ReportStatus = "running" | "waiting_confirmation" | "waiting_approval" | "published" | "refused" | "cancelled" | "failed";
-
-interface ReportSummary {
-  byMonth: { label: string; revenue: number }[];
-  byProduct: { label: string; revenue: number }[];
-  byCustomer: { label: string; revenue: number }[];
-}
-
-interface ReportResult {
-  reportId: string;
-  year: number;
-  status: ReportStatus;
+interface ImportResult {
+  importId: string;
+  status: "processing" | "done" | "refused";
   refusedReason: string | null;
-  summary: ReportSummary | null;
+  totalRows: number;
+  rowsDone: number;
+  rowsFailed: number;
+  finished: boolean;
+  failures: { rowNumber: number; reason: string }[];
 }
 
-function isReportResult(value: unknown): value is ReportResult {
-  return !!value && typeof value === "object" && typeof (value as ReportResult).reportId === "string";
+function isImportResult(value: unknown): value is ImportResult {
+  return !!value && typeof value === "object" && typeof (value as ImportResult).importId === "string";
 }
 
-const STATUS_LABEL: Record<ReportStatus, string> = {
-  running: "Running",
-  waiting_confirmation: "Waiting for your confirmation",
-  waiting_approval: "Waiting for admin approval",
-  published: "Published",
-  refused: "Refused",
-  cancelled: "Cancelled",
-  failed: "Failed",
-};
+type Tracked = { kind: "report"; data: ReportResult } | { kind: "import"; data: ImportResult };
 
-const TERMINAL: ReadonlySet<ReportStatus> = new Set(["published", "refused", "cancelled", "failed"]);
 const POLL_MS = 3000;
 
-function TopList({ title, rows }: { title: string; rows: { label: string; revenue: number }[] }) {
+function ImportView({ data }: { data: ImportResult }) {
+  const handled = data.rowsDone + data.rowsFailed;
   return (
-    <div style={{ marginBottom: 12 }}>
-      <p className="muted" style={{ margin: "0 0 4px" }}>
-        {title}
+    <div>
+      <div className="row-between">
+        <strong>Order import</strong>
+        <span className="muted">
+          {data.status === "refused" ? "Refused" : data.finished ? "Finished" : "Processing"}
+        </span>
+      </div>
+      {!data.finished && <Progress fraction={data.totalRows ? handled / data.totalRows : undefined} />}
+      <p className="tabular" style={{ margin: "0 0 10px" }}>
+        {formatCount(data.rowsDone)} imported · {formatCount(data.rowsFailed)} failed · {formatCount(data.totalRows)} rows
       </p>
-      {rows.slice(0, 5).map((row) => (
-        <div key={row.label} style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-          <span>{row.label}</span>
-          <span style={{ fontVariantNumeric: "tabular-nums" }}>{formatMoney(String(row.revenue))}</span>
-        </div>
-      ))}
+      {data.refusedReason && <WidgetMessage kind="error">{data.refusedReason}</WidgetMessage>}
+      {data.failures.length > 0 && (
+        <DataTable
+          title="Failed rows"
+          columns={[
+            { key: "rowNumber", label: "Row", format: "count" },
+            { key: "reason", label: "Reason" },
+          ]}
+          rows={data.failures.slice(0, 20)}
+          rowKey={(f) => String(f.rowNumber)}
+        />
+      )}
     </div>
   );
 }
 
 function TaskStatus() {
-  const [report, setReport] = useState<ReportResult | null>(null);
+  const { app, result } = useApp("TaskStatus");
+  const [tracked, setTracked] = useState<Tracked | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Take the model's result, then keep polling the matching status tool
+  // until the work reaches a final state.
   useEffect(() => {
-    const instance = new App({ name: "TaskStatus", version: "0.1.0" }, {}, { autoResize: true });
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (!result) return;
+    const value = result.structuredContent;
+    if (isReportResult(value)) setTracked({ kind: "report", data: value });
+    else if (isImportResult(value)) setTracked({ kind: "import", data: value });
+    else setError(result.text ?? "Could not read the task's status.");
+  }, [result]);
 
-    const poll = async (reportId: string) => {
+  const finished =
+    !tracked || (tracked.kind === "report" ? REPORT_TERMINAL.has(tracked.data.status) : tracked.data.finished);
+  const trackedId = tracked ? (tracked.kind === "report" ? tracked.data.reportId : tracked.data.importId) : null;
+
+  useEffect(() => {
+    if (!app || !tracked || finished) return;
+    const timer = setTimeout(async () => {
       try {
-        const response = await instance.callServerTool({ name: "get_report_status", arguments: { reportId } });
-        if (response.isError) {
-          setError("Could not read the report's status.");
-          return;
-        }
-        const result = response.structuredContent;
-        if (!isReportResult(result)) return;
-        setReport(result);
-        setError(null);
-        if (!TERMINAL.has(result.status)) {
-          timer = setTimeout(() => poll(reportId), POLL_MS);
-        }
+        const response =
+          tracked.kind === "report"
+            ? await app.callServerTool({ name: "get_report_status", arguments: { reportId: tracked.data.reportId } })
+            : await app.callServerTool({ name: "get_import_status", arguments: { importId: tracked.data.importId } });
+        const value = response.structuredContent;
+        if (tracked.kind === "report" && isReportResult(value)) setTracked({ kind: "report", data: value });
+        else if (tracked.kind === "import" && isImportResult(value)) setTracked({ kind: "import", data: value });
+        else setError("Could not read the task's status.");
       } catch {
         setError("Could not reach the server to check progress.");
       }
-    };
+    }, POLL_MS);
+    return () => clearTimeout(timer);
+  }, [app, tracked, trackedId, finished]);
 
-    instance.ontoolresult = ({ structuredContent }) => {
-      if (!isReportResult(structuredContent)) {
-        setError("Could not read the report result.");
-        return;
-      }
-      setReport(structuredContent);
-      setError(null);
-      if (!TERMINAL.has(structuredContent.status)) {
-        timer = setTimeout(() => poll(structuredContent.reportId), POLL_MS);
-      }
-    };
-
-    const applyTheme = () => {
-      const theme = instance.getHostContext()?.theme;
-      document.documentElement.classList.toggle("dark", theme === "dark");
-    };
-    instance.onhostcontextchanged = applyTheme;
-    instance.connect().then(applyTheme);
-
-    return () => {
-      if (timer) clearTimeout(timer);
-    };
-  }, []);
-
-  if (error) return <p className="error-text">{error}</p>;
-  if (!report) return <p className="muted">Starting the report…</p>;
-
-  return (
-    <div>
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}>
-        <strong>Report {report.year}</strong>
-        <span className={report.status === "published" ? "" : "muted"}>{STATUS_LABEL[report.status]}</span>
-      </div>
-      {!TERMINAL.has(report.status) && (
-        <div style={{ background: "var(--row-hover)", borderRadius: 4, height: 6, marginBottom: 12, overflow: "hidden" }}>
-          <div style={{ width: "40%", background: "var(--accent)", borderRadius: 4, height: 6 }} />
-        </div>
-      )}
-      {report.refusedReason && <p className="error-text">{report.refusedReason}</p>}
-      {report.summary && (
-        <>
-          <TopList title="Top products" rows={report.summary.byProduct} />
-          <TopList title="Top customers" rows={report.summary.byCustomer} />
-        </>
-      )}
-    </div>
-  );
+  if (error) return <WidgetMessage kind="error">{error}</WidgetMessage>;
+  if (!tracked) return <WidgetMessage kind="waiting">Starting…</WidgetMessage>;
+  return tracked.kind === "report" ? <ReportView report={tracked.data} /> : <ImportView data={tracked.data} />;
 }
 
 createRoot(document.getElementById("root")!).render(<TaskStatus />);

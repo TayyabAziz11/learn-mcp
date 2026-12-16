@@ -27,12 +27,23 @@ import { fileURLToPath } from "node:url";
 const require = createRequire(import.meta.url);
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 const widgetsDir = join(rootDir, "widgets");
-const widgetNames = ["orders-table", "sales-chart", "order-form", "task-status"] as const;
+const widgetNames = [
+  "kpi-cards",
+  "orders-table",
+  "data-table",
+  "sales-chart",
+  "order-form",
+  "task-status",
+  "sales-report",
+] as const;
 const exportNameFor: Record<(typeof widgetNames)[number], string> = {
+  "kpi-cards": "KPI_CARDS_HTML",
   "orders-table": "ORDERS_TABLE_HTML",
+  "data-table": "DATA_TABLE_HTML",
   "sales-chart": "SALES_CHART_HTML",
   "order-form": "ORDER_FORM_HTML",
   "task-status": "TASK_STATUS_HTML",
+  "sales-report": "SALES_REPORT_HTML",
 };
 
 function inlineExtAppsBundle(): string {
