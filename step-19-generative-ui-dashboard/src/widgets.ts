@@ -14,6 +14,8 @@
 import { registerAppResource, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 import {
+  EXT_APPS_BUNDLE,
+  EXT_APPS_PLACEHOLDER,
   DATA_TABLE_HTML,
   KPI_CARDS_HTML,
   ORDER_FORM_HTML,
@@ -81,10 +83,18 @@ const WIDGETS: { name: string; uri: string; description: string; html: string }[
   },
 ];
 
+// The generated module stores the ext-apps bundle once rather than inside
+// every widget (see scripts/build-widgets.ts), so each widget's HTML gets
+// it back here, as a function replacement because the bundle contains
+// "$&"-style sequences String.replace would otherwise interpret.
+function withExtApps(html: string): string {
+  return html.replace(EXT_APPS_PLACEHOLDER, () => EXT_APPS_BUNDLE);
+}
+
 export function registerWidgets(server: McpServer): void {
   for (const widget of WIDGETS) {
     registerAppResource(server, widget.name, widget.uri, { description: widget.description }, async () => ({
-      contents: [{ uri: widget.uri, mimeType: RESOURCE_MIME_TYPE, text: widget.html }],
+      contents: [{ uri: widget.uri, mimeType: RESOURCE_MIME_TYPE, text: withExtApps(widget.html) }],
     }));
   }
 }
