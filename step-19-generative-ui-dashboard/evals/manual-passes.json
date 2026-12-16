@@ -1,0 +1,7 @@
+{
+  "baseline": {
+    "passRate": 0.9,
+    "source": "Step 18's staging pass (step-18-deploy-and-test/evals/results.md): claude.ai 30/30, ChatGPT 30/30. A release whose recorded pass falls below this rate in any client is blocked."
+  },
+  "passes": []
+}
