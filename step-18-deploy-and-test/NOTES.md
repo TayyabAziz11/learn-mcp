@@ -157,3 +157,41 @@ the same commit and also re-run `deploy-production`, which needs approval
 again. No secrets had changed between the two versions, so Cloudflare's
 secret check did not block the rollback. No migrations differed, so the
 database needed nothing.
+
+## Reflection
+
+> Draft written with Claude from what happened in this step. Edit it into
+> your own words before you submit it.
+
+**What I learned:** that "the tests pass" and "the release is safe" are
+different claims. The CI pipeline (tests → staging → eval gate → approved
+production deploy) only means something because each stage checks a
+different thing: the tests check the code, the eval gate checks that a
+recorded staging pass covers exactly the code being released, and the
+production approval leaves the final call to a person. I also learned that a
+cross-client run is only as good as its test data. Four claude.ai prompts
+first "failed" because an earlier prompt had left state behind (the currency
+already EUR, a draft already cleared) or because the prompt used a
+placeholder id. None were wrong tool choices, and I had to tell those apart
+before deciding what to fix.
+
+**What was hard, and how I got past it:**
+
+- Prompt 7 kept choosing `add_to_draft` + `submit_draft` instead of
+  `create_order`. The fix was in the tool descriptions, not the prompt:
+  each now says when to use it and when to use the other.
+- The audit-log row-level security test went red in CI. It connected as the
+  Neon owner, which has BYPASSRLS, so it could never have tested RLS. It
+  only ever passed by luck of timing. Switching it to the Hyperdrive
+  `app_user` role made it a real test.
+- My local machine couldn't reach Neon on port 5432 one day. I checked
+  the audit log over Neon's HTTPS query endpoint instead of skipping the
+  check.
+- I hit free-plan limits (claude.ai messages, ChatGPT context, one custom
+  connector) and worked around each one without changing what was tested.
+
+**What I'll learn next on my own:** automating the cross-client eval
+through the Claude API's MCP connector, so the gate doesn't depend on
+clicking through 30 prompts by hand. I also want to learn safe
+expand-and-contract database migrations, because a rollback only works if
+the old Worker version still runs on the new schema.
