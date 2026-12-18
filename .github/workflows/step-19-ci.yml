@@ -13,6 +13,9 @@ on:
     paths:
       - "step-19-generative-ui-dashboard/**"
       - ".github/workflows/step-19-ci.yml"
+  # A manual run from the Actions tab, for a commit whose push started no run
+  # (for example, one pushed while Actions was disabled on the fork).
+  workflow_dispatch:
 
 # One release at a time; a newer push to main waits rather than racing a
 # deploy that is already running.
@@ -68,7 +71,7 @@ jobs:
 
   deploy-staging:
     needs: test-and-check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: staging
