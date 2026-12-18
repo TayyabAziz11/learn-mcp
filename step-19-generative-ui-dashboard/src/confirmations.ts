@@ -41,7 +41,26 @@
 // against a request to remove member Y instead — this step's own practice
 // question 3.
 import { createRequestStateCodec, type CallToolResult, type RequestStateCodec, type ServerContext } from "@modelcontextprotocol/server";
+import { z } from "zod";
 import { getCaller } from "./tenant";
+
+/**
+ * Spread into the outputSchema of every tool that calls requestConfirmation.
+ * The "ask" result carries the token and the word to type in
+ * structuredContent as well as in its text, because some clients show the
+ * model only structuredContent when a tool declares an outputSchema. The
+ * first ChatGPT eval run of step 19 hit exactly that: clear_draft asked for
+ * confirmation and ChatGPT reported that no token came back, twice. The
+ * fields are optional, so the tool's real result (after confirming) omits
+ * them. The token is signed, not secret, so it is no more exposed here than
+ * in the text.
+ */
+export const pendingConfirmationShape = {
+  confirmationRequired: z.boolean().optional().describe("True when nothing happened yet: call again with confirm and confirmationToken."),
+  message: z.string().optional().describe("What will happen if the user confirms."),
+  requiredWord: z.string().optional().describe("What the user must type, sent back as confirm."),
+  confirmationToken: z.string().optional().describe("Send back unchanged as confirmationToken on the confirming call."),
+};
 
 /** What gets sealed into the confirmation token. JSON-serializable, and —
  * per the codec's own doc comment — readable in clear by whoever holds the
@@ -107,7 +126,9 @@ export interface ConfirmationAsk {
    * result, including the "ask" one — the SDK rejects a result with no
    * structuredContent as an output-validation error the instant a tool
    * declares an outputSchema at all. Give the "nothing happened yet"
-   * value here (e.g. `{ cleared: false }`, `{ removed: false }`). */
+   * value here (e.g. `{ cleared: false }`, `{ removed: false }`); the
+   * confirmation fields are added to it, so the tool's outputSchema must
+   * spread `pendingConfirmationShape`. */
   pendingOutput: Record<string, unknown>;
 }
 
@@ -184,12 +205,16 @@ export async function requestConfirmation(
           text: `${ask.message}\n\nTo proceed, call this tool again with the same arguments plus confirm: "${ask.requiredWord}" and confirmationToken: "${sealed}".`,
         },
       ],
-      // Each tool's own outputSchema demands structuredContent on every
-      // result the instant it declares one at all — ask.pendingOutput is
-      // that tool's own "nothing happened yet" value (e.g.
-      // { cleared: false }); the confirmationToken itself travels in the
-      // text above, not here, since it has no place in that fixed shape.
-      structuredContent: ask.pendingOutput,
+      // ask.pendingOutput is the tool's own "nothing happened yet" value
+      // (e.g. { cleared: false }); the confirmation fields ride beside it,
+      // declared in the tool's outputSchema via pendingConfirmationShape.
+      structuredContent: {
+        ...ask.pendingOutput,
+        confirmationRequired: true,
+        message: ask.message,
+        requiredWord: ask.requiredWord,
+        confirmationToken: sealed,
+      },
     },
   };
 }

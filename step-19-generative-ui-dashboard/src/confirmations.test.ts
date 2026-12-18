@@ -32,8 +32,7 @@ async function callTool(token: string, name: string, arguments_: Record<string, 
 }
 
 /** Pulls the sealed confirmationToken out of requestConfirmation's "ask"
- * text (confirmations.ts puts it there, not in structuredContent — see
- * that file's comment on why). */
+ * text, the path for clients that show the model only the text. */
 function extractToken(text: string): string {
   const match = text.match(/confirmationToken: "([^"]+)"/);
   if (!match) throw new Error(`no confirmationToken found in: ${text}`);
@@ -50,7 +49,28 @@ describe("clear_draft: sealed two-call confirmation", () => {
     expect(text).toContain('confirm: "CLEAR"');
     expect(() => extractToken(text)).not.toThrow();
     expect(text).not.toContain("Draft order cleared.");
-    expect(payload.result.structuredContent).toEqual({ cleared: false });
+    expect(payload.result.structuredContent).toEqual({
+      cleared: false,
+      confirmationRequired: true,
+      message: expect.stringContaining("discards your in-progress draft"),
+      requiredWord: "CLEAR",
+      confirmationToken: extractToken(text),
+    });
+  });
+
+  it("a client that reads only structuredContent can confirm with the token from there", async () => {
+    // The step 19 ChatGPT eval: the model saw structuredContent only, so a
+    // token carried just in the text never reached it.
+    const user = await createAuthorizedUserInOrg(`confirm-structured-${crypto.randomUUID()}@karachifoods.test`);
+    const { payload: first } = await callTool(user.accessToken, "clear_draft");
+    const { requiredWord, confirmationToken } = first.result.structuredContent;
+
+    const { payload: second } = await callTool(user.accessToken, "clear_draft", {
+      confirm: requiredWord,
+      confirmationToken,
+    });
+
+    expect(second.result.structuredContent).toEqual({ cleared: true });
   });
 
   it("the second call with the right word and token actually clears the draft", async () => {

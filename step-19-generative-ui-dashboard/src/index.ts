@@ -16,7 +16,7 @@ import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { auth, mcpResource, MISSING_BETTER_AUTH_SECRET, SCOPE_READ, SCOPE_WRITE, SCOPE_ADMIN } from "./auth";
-import { requestConfirmation } from "./confirmations";
+import { pendingConfirmationShape, requestConfirmation } from "./confirmations";
 import { extractToolCallName, classifyToolCallResult, recordToolCallAudit } from "./audit";
 import { logToolCall, withSpan } from "./observability";
 import { markUntrusted, UNTRUSTED_RECORDS_NOTE } from "./text-safety";
@@ -806,6 +806,7 @@ function createServer(): McpServer {
       outputSchema: z.object({
         documentId: z.string(),
         passageCount: z.number(),
+        ...pendingConfirmationShape,
       }),
       annotations: {
         title: "Add or replace a sales policy document",
@@ -1255,7 +1256,7 @@ function createServer(): McpServer {
         confirm: z.string().optional().describe("Type the member's email to confirm, once asked."),
         confirmationToken: z.string().optional().describe("Echo back the token this tool returned when it first asked for confirmation."),
       }),
-      outputSchema: z.object({ removed: z.boolean() }),
+      outputSchema: z.object({ removed: z.boolean(), ...pendingConfirmationShape }),
       annotations: {
         title: "Remove a member",
         readOnlyHint: false,
@@ -1423,7 +1424,7 @@ function createServer(): McpServer {
         confirm: z.string().optional().describe("Type CLEAR to confirm, once asked."),
         confirmationToken: z.string().optional().describe("Echo back the token this tool returned when it first asked for confirmation."),
       }),
-      outputSchema: z.object({ cleared: z.boolean() }),
+      outputSchema: z.object({ cleared: z.boolean(), ...pendingConfirmationShape }),
       annotations: {
         title: "Clear draft order",
         readOnlyHint: false,

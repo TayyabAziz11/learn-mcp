@@ -139,3 +139,28 @@ in a Stockroom project would have that context; a bare chat doesn't.
 Both prompt sets are re-run in both clients on the commit that carries
 this change, because the gate treats the prompt files as part of what
 the model sees.
+
+### Confirmations ChatGPT could not finish
+
+In the ChatGPT run of d04d795, `clear_draft` asked for confirmation and
+ChatGPT twice reported that no confirmation token came back, so the draft
+was never cleared. The server did send it, but only in the result's text:
+the structured result was just `{ cleared: false }`, because the tool's
+`outputSchema` had no field for it. When a tool declares an
+`outputSchema`, a client may show the model only the structured result,
+so the token never reached it.
+
+The fix is in `src/confirmations.ts`: the "ask" result now also carries
+`confirmationRequired`, `message`, `requiredWord` and `confirmationToken`
+in `structuredContent`, declared once as `pendingConfirmationShape` and
+spread into the output schemas of the three tools that confirm
+(`clear_draft`, `remove_member`, `add_policy_document`). The text is
+unchanged for clients that read it. The token is signed, not secret, and
+stays bound to the company, user, tool and arguments, so it is no more
+exposed than before. `src/confirmations.test.ts` now confirms with the
+token read from `structuredContent` alone.
+
+The lesson: a result a client shows the model must hold everything the
+model needs for its next call, in the structured part as well as the text.
+Since this changes `src/`, both prompt sets are re-run in both clients on
+the commit that carries it.
