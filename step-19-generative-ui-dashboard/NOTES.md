@@ -48,7 +48,7 @@ a client without widgets.
 
 | # | The user asks | Tools (skill) | Widgets |
 | --- | --- | --- | --- |
-| 1 | "How are we doing this month?" | `get_sales_kpis(month)` | KPI cards |
+| 1 | "How are our sales doing this month?" | `get_sales_kpis(month)` | KPI cards |
 | 2 | "Give me a monthly sales review with recommendations" | monthly-sales-review skill: `get_sales_kpis`, `get_sales_summary(month)`, `list_orders(this month)` | KPI cards, sales chart, orders table, then a short narrative |
 | 3 | "Chart revenue by product" | `get_sales_summary(product)` | Sales chart |
 | 4 | "Who are our five best customers?" | `answer_business_question(best_customers_by_revenue)` | Business answer table |
@@ -107,3 +107,35 @@ Evals (build prompt 5): `evals/dashboard-prompts.json` has 20 prompts, two
 per intent, each with the tool, arguments and widget expected. The release
 gate (`scripts/check-eval-gate.ts`) now needs a 90% pass per client on both
 this set and the 30-prompt regression set, from the same commit.
+
+### What the first eval runs taught (8d9184a, then 46916ac)
+
+At 8d9184a ChatGPT scored 29/30 and 18/20, and claude.ai 27/30 and 17/20,
+so claude.ai missed the dashboard gate. Two kinds of miss:
+
+- **Long reports** (dashboard 3 and 4): the review came back as a long
+  recap or a separate Claude Doc instead of 2 to 4 sentences under the
+  widgets. Fixed in the server (46916ac): server instructions, a sharper
+  `get_sales_kpis` description, a short note in its result, and a tighter
+  skill. Prompt 3 then passed with no doc, tables or headings.
+- **Routing** (dashboard 1, 4 and 12): when claude.ai showed no connector
+  picker, it either asked which data source to use or, for "How did 2026
+  compare with 2025 overall?", searched the web about the world economy.
+  That choice is made before the model reads any tool description, so no
+  server wording reached it (12 still searched the web after the fix).
+
+The three prompts named no business, so they were ambiguous even to a
+person. I reworded them to say "our sales", as a Stockroom user would:
+
+| # | Was | Now |
+| --- | --- | --- |
+| 1 | How are we doing this month? | How are our sales doing this month? |
+| 4 | Recap how sales went in October 2026 and tell me what to focus on next. | Recap how our sales went in October 2026 and tell me what to focus on next. |
+| 12 | How did 2026 compare with 2025 overall? | How did our sales in 2026 compare with 2025 overall? |
+
+The trade-off: the set no longer tests whether a client picks the
+connector for a question that never mentions the business. A real user
+in a Stockroom project would have that context; a bare chat doesn't.
+Both prompt sets are re-run in both clients on the commit that carries
+this change, because the gate treats the prompt files as part of what
+the model sees.

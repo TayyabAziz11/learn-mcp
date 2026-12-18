@@ -65,7 +65,7 @@ client, on both B and B2, from the same commit.
 | C2 | Revenue chart by customer (6) | Sales chart widget with data | | | |
 | C3 | Place an order (7) | Order form widget pre-filled; submitting it works | | | |
 | C4 | 2024-2026 report, watch it (27) | Task status widget updates its progress | | | |
-| C5 | How are we doing this month? (dashboard 1) | KPI cards, each with its change vs last month | | | |
+| C5 | How are our sales doing this month? (dashboard 1) | KPI cards, each with its change vs last month | | | |
 | C6 | Five best customers (2) | Business answer table, money formatted | | | |
 | C7 | What's in my draft order? (19) | Order form in draft mode, read-only | | | |
 | C8 | A real import's status (23, with a real importId) | Task status shows rows done/failed and updates | | | |

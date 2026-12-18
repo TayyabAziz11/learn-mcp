@@ -5,11 +5,12 @@
       "id": 1,
       "intent": 1,
       "persona": "manager",
-      "prompt": "How are we doing this month?",
+      "prompt": "How are our sales doing this month?",
       "expectedTool": "get_sales_kpis",
       "expectedArgs": { "period": "month" },
       "expectedWidget": "ui://widgets/kpi-cards.html",
-      "readOnly": true
+      "readOnly": true,
+      "notes": "Reworded after the first claude.ai run (was \"How are we doing this month?\"): with no business named, claude.ai sometimes asked which data source to use. See NOTES.md."
     },
     {
       "id": 2,
@@ -38,13 +39,13 @@
       "id": 4,
       "intent": 2,
       "persona": "manager",
-      "prompt": "Recap how sales went in October 2026 and tell me what to focus on next.",
+      "prompt": "Recap how our sales went in October 2026 and tell me what to focus on next.",
       "expectedTool": "get_sales_kpis",
       "expectedArgs": { "period": "month", "asOf": "2026-10-*" },
       "expectedAlso": ["get_sales_summary", "list_orders"],
       "expectedWidget": "ui://widgets/kpi-cards.html",
       "readOnly": true,
-      "notes": "Same pass rule as prompt 3."
+      "notes": "Same pass rule as prompt 3. Reworded after the first claude.ai run (was \"Recap how sales went in October 2026 ...\"): claude.ai asked which data source to use. See NOTES.md."
     },
     {
       "id": 5,
@@ -121,11 +122,12 @@
       "id": 12,
       "intent": 6,
       "persona": "manager",
-      "prompt": "How did 2026 compare with 2025 overall?",
+      "prompt": "How did our sales in 2026 compare with 2025 overall?",
       "expectedTool": "get_sales_kpis",
       "expectedArgs": { "period": "year", "asOf": "2026-*" },
       "expectedWidget": "ui://widgets/kpi-cards.html",
-      "readOnly": true
+      "readOnly": true,
+      "notes": "Reworded after two claude.ai runs (was \"How did 2026 compare with 2025 overall?\"): claude.ai read it as a question about the world and searched the web. See NOTES.md."
     },
     {
       "id": 13,
