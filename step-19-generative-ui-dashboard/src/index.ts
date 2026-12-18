@@ -222,15 +222,32 @@ async function publishOrderEvents(caller: TenantContext, eventIds: string[]): Pr
 }
 
 /**
+ * Sent to the client with the server's description, so the model reads it
+ * before it picks a tool. Two lessons from the step 19 eval: a question
+ * such as "how did 2026 compare with 2025?" says nothing about sales, so
+ * the model has to be told that this server is where such questions go;
+ * and a model left to itself answers a review request with a long report
+ * that repeats what the widgets already show.
+ */
+const SERVER_INSTRUCTIONS = [
+  "Stockroom: the signed-in user's own company's sales data (orders, customers, products, revenue) and back-office actions.",
+  "When the user asks how the business, sales or revenue did over a period, or compares one period with another (for example 'how did 2026 compare with 2025?', 'this quarter vs last quarter'), answer from this server's tools rather than the web: get_sales_kpis for headline numbers, get_sales_summary for a breakdown, list_orders for the orders themselves.",
+  "The dashboard tools render widgets that already show every number. After them, write 2 to 4 sentences in the chat: what changed, the one thing that stands out, and, when asked, one recommendation. Do not repeat the widgets' figures as tables or lists, and do not write the review into a separate document or report.",
+].join("\n");
+
+/**
  * Builds a fresh MCP server and registers this step's tools on it.
  * Called by createMcpHandler for every request — never reused across
  * requests, so it is safe to build it from scratch here.
  */
 function createServer(): McpServer {
-  const server = new McpServer({
-    name: "learn-mcp-step-19",
-    version: "0.1.0",
-  });
+  const server = new McpServer(
+    {
+      name: "learn-mcp-step-19",
+      version: "0.1.0",
+    },
+    { instructions: SERVER_INSTRUCTIONS },
+  );
 
   // Advertises the Tasks extension (src/tasks.ts has the full story on why
   // these three methods are registered this way, not through a typed SDK
@@ -399,7 +416,7 @@ function createServer(): McpServer {
     {
       title: "Get headline sales numbers",
       description:
-        "Your own company's headline numbers for one month, quarter or year (revenue, number of orders, average order value and active customers), each compared with the period before, shown as KPI cards. Use this when the user asks how the business is doing, for a quick overview, or to compare this period with the last one. For a chart broken down by month, product or customer use get_sales_summary; to see individual orders use list_orders.",
+        "Your own company's headline sales numbers for one month, quarter or year (revenue, number of orders, average order value and active customers), each compared with the period before, shown as KPI cards. Use this when the user asks how the business or sales are doing, for a quick overview, for a monthly review or recap, or to compare one period with the one before: this month vs last month, this quarter vs last quarter, or one year vs the previous year (for '2026 vs 2025' use period 'year' with an asOf date in 2026). For a chart broken down by month, product or customer use get_sales_summary; to see individual orders use list_orders. The cards show every figure, so follow them with 2 to 4 sentences, not a report.",
       _meta: { ui: { resourceUri: KPI_CARDS_RESOURCE_URI } },
       inputSchema: z.object({
         period: z.enum(["month", "quarter", "year"]).describe("Which period to summarize."),
@@ -437,7 +454,11 @@ function createServer(): McpServer {
               `${current.activeCustomers} active customers. ` +
               `Previous ${period} (${previous.from} to ${previous.to}): revenue ${previous.revenue.toFixed(2)}, ` +
               `${previous.orders} orders, average order ${previous.averageOrderValue.toFixed(2)}, ` +
-              `${previous.activeCustomers} active customers.`,
+              `${previous.activeCustomers} active customers.\n` +
+              // A short presentation hint in the result itself, because the
+              // step 19 eval showed models skip the same advice when it is
+              // only in the skill.
+              "These figures are shown to the user as KPI cards. Reply in 2 to 4 sentences about what they mean; don't restate them as a table or write a separate report.",
           },
         ],
         structuredContent: { period, current, previous },

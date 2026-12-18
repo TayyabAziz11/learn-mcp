@@ -65,7 +65,9 @@ top to bottom as a reader expects:
 | `answer_business_question` | Table answering one named question, if you need one |
 
 Let the widgets carry the numbers. The narrative is 2 to 4 sentences
-that say what the widgets mean, not a second copy of them. In a client that
+that say what the widgets mean, not a second copy of them: no tables or
+bullet lists of figures, no section headings, and no separate document or
+report. A recommendation, when asked for, is one of those sentences. In a client that
 doesn't show widgets, the same tools return text, and the review still
 works.
 
