@@ -3,5 +3,20 @@
     "passRate": 0.9,
     "source": "Step 18's staging pass (step-18-deploy-and-test/evals/results.md): claude.ai 30/30, ChatGPT 30/30. A release whose recorded pass falls below this rate in any client is blocked."
   },
-  "passes": []
+  "passes": [
+    {
+      "date": "2026-12-19",
+      "commit": "c1026fb",
+      "environment": "staging",
+      "clients": {
+        "claude.ai": { "passed": 28, "total": 30 },
+        "chatgpt": { "passed": 28, "total": 30 }
+      },
+      "dashboard": {
+        "claude.ai": { "passed": 18, "total": 20 },
+        "chatgpt": { "passed": 18, "total": 20 }
+      },
+      "notes": "Run against learn-mcp-step-19-staging. ChatGPT on 2026-12-18 (Plugins, Stockroom Step 19 Staging), claude.ai on 2026-12-19 (custom connector). Dashboard prompts each in a fresh chat; 13 and 17-19 used real staging ids. Regression in one chat per client, a new chat when the context filled; an unscored 'Set our currency back to USD.' ran before prompt 14. Dashboard misses in both clients: 3 and 4 (monthly reviews came back long, without the chart or orders table). Regression misses: claude.ai 21 (no submit_draft call, it remembered clearing the draft) and 26; ChatGPT 22 (asked about the 2026 date in 'last year's orders') and 26. Prompt 26 in both: no approve_report call, the model reused prompt 25's invalid-ID answer from the same chat. claude.ai confirmed add_policy_document (10) and clear_draft (20) by itself; see NOTES.md, 'A model can confirm for itself'."
+    }
+  ]
 }

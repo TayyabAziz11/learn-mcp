@@ -164,3 +164,38 @@ The lesson: a result a client shows the model must hold everything the
 model needs for its next call, in the structured part as well as the text.
 Since this changes `src/`, both prompt sets are re-run in both clients on
 the commit that carries it.
+
+### A model can confirm for itself
+
+In the claude.ai run of c1026fb, regression prompt 10 ("Load this as our
+returns policy document …") called `add_policy_document`, got the
+confirmation request back, and sent the confirming call itself in the
+same turn. It typed the required word and passed the token without
+asking the user. ChatGPT, on the same commit, stopped and asked the user
+to reply "returns.md".
+
+The two-call check holds only if the model chooses to pause. Everything
+the second call needs (the word to type and the sealed token) is in the
+result the model reads. So the check stops a confirmation sent with no
+token, with the wrong word, or by another user or company. It does not
+stop a model that decides the user's request already counts as consent.
+The seal proves *which* call is being confirmed, not *who* confirmed it.
+
+Possible fixes, none made yet:
+
+- **Real elicitation.** The client asks the user in its own UI, so the
+  model never holds the answer. This server's stateless `createMcpHandler`
+  can't reach push-style elicitation (see `src/confirmations.ts`), and
+  client support is still rolling out.
+- **A code only the user sees.** The first call returns a short code in a
+  widget or by email, never in the text or `structuredContent`, and the
+  user types it back. This works in any client that renders widgets, but
+  it adds a step to every destructive action.
+- **Stronger wording.** Tell the model in the tool description and the
+  result not to confirm without the user's reply. This is cheap, but it is
+  advice to the model, not a control.
+
+The finding doesn't change the score: the prompt asked for the document to
+be loaded and the right tool was called. It is left as it is for this step,
+because any `src/` change means re-running all 100 prompts in both clients.
+It belongs in the step 16 threat model as a residual risk.
