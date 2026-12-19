@@ -1,6 +1,8 @@
 # Step 19 notes
 
-Live `/mcp` URL: _not deployed yet_
+Live `/mcp` URL: https://learn-mcp-step-19.hamzakhanlh207.workers.dev/mcp
+
+Staging: https://learn-mcp-step-19-staging.hamzakhanlh207.workers.dev/mcp
 
 ## Setup (build prompt 1)
 
@@ -199,3 +201,17 @@ The finding doesn't change the score: the prompt asked for the document to
 be loaded and the right tool was called. It is left as it is for this step,
 because any `src/` change means re-running all 100 prompts in both clients.
 It belongs in the step 16 threat model as a residual risk.
+
+## Screenshots
+
+`claude.png` and `chatgpt.png` each show two intents producing two
+different widgets: "How are our sales doing this month?" (KPI cards from
+`get_sales_kpis`) and "Chart our revenue by product." (the sales chart from
+`get_sales_summary`), against staging.
+
+## Reflection
+
+
+- **What I learned:** In a generative UI the model builds the dashboard by choosing tools, so a tool's description and its `structuredContent` are the interface. A client may show the model only the structured result, so anything the next call needs must be in it.
+- **What was hard and how I got past it:** The eval gate. The monthly reviews kept coming back as long reports, and ChatGPT could never finish a confirmation. I read each failure in both clients, fixed the server or reworded the prompt, and re-ran all 100 prompts on the same commit until both clients reached 90%.
+- **What I will learn next on my own:** How to confirm a destructive action so the user, not the model, approves it: elicitation in clients that support it, or a code shown only to the user.
