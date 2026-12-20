@@ -16,8 +16,11 @@ reality, then change this file (or the other way round) as its own step.
 `src/db.ts` is the only file that calls `new Client(...)` against Neon, and
 the only one that runs `set_config('app.tenant_id', ...)` — the single
 query in this server that sets which company's rows row-level security
-lets through for the rest of that transaction. `src/tenant-router.ts`'s
-`forTenant` is the only caller of `src/db.ts`. Every other module —
+lets through for the rest of that transaction. `src/tenant-router.ts` is
+the only caller of `src/db.ts`: through `forTenant` for business tables,
+`forBilling` for the billing tables (step 20; always the shared database,
+with `app.tenant_id` set the same way), and its two pre-tenant lookups,
+`resolveTenantTier` and the Stripe webhook's `lookupBillingOrg`. Every other module —
 `src/orders.ts`, `src/sales-queries.ts`, every tool handler in
 `src/index.ts`, and so on — receives an already-connected, already-scoped
 `client: Client` as a plain function parameter and never constructs its
@@ -100,6 +103,12 @@ architecture check catching it.
 - **`src/auth.ts`, `src/cimd-transport.ts`, `src/confirmations.ts`** — auth
   and confirmation sealing. The only places that read `BETTER_AUTH_SECRET`
   / `CONFIRMATION_SEAL_KEY` from `env`.
+- **`src/billing/`** — step 20's billing. `stripe.ts` is the only module that
+  reads `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` or calls Stripe;
+  `webhook.ts` is the only code that changes a company's plan, and only from
+  a signed Stripe event; `checkout.ts` and `routes.ts` start checkouts for a
+  company's admin, outside the chat. `src/billing-queries.ts` is billing's
+  data layer, used only inside `forBilling`.
 - **`src/user-state.ts`, `src/company-events.ts`** — the two Durable Object
   classes, named only via rule 4's helpers.
 - **`src/sales-report-workflow.ts`** — the one Workflow class.
