@@ -20,6 +20,7 @@ import {
   KPI_CARDS_HTML,
   ORDER_FORM_HTML,
   ORDERS_TABLE_HTML,
+  PLAN_USAGE_HTML,
   SALES_CHART_HTML,
   SALES_REPORT_HTML,
   TASK_STATUS_HTML,
@@ -32,6 +33,7 @@ export const SALES_CHART_RESOURCE_URI = "ui://widgets/sales-chart.html";
 export const ORDER_FORM_RESOURCE_URI = "ui://widgets/order-form.html";
 export const TASK_STATUS_RESOURCE_URI = "ui://widgets/task-status.html";
 export const SALES_REPORT_RESOURCE_URI = "ui://widgets/sales-report.html";
+export const PLAN_USAGE_RESOURCE_URI = "ui://widgets/plan-usage.html";
 
 const WIDGETS: { name: string; uri: string; description: string; html: string }[] = [
   {
@@ -80,6 +82,13 @@ const WIDGETS: { name: string; uri: string; description: string; html: string }[
     uri: SALES_REPORT_RESOURCE_URI,
     description: "A sales report run's status and, once finished, its totals by month, product and customer.",
     html: SALES_REPORT_HTML,
+  },
+  {
+    name: "Plan Usage",
+    uri: PLAN_USAGE_RESOURCE_URI,
+    description:
+      "The company's plan and this month's usage against each limit, with a link to the billing page. Answers 'what plan are we on?' and 'how much have we used?'.",
+    html: PLAN_USAGE_HTML,
   },
 ];
 

@@ -3,6 +3,7 @@
 // index.ts — the same /oauth2/authorize → consent → token exchange a real
 // MCP client goes through — rather than mocking any of it away.
 import { SELF, env } from "cloudflare:test";
+import { withTenantConnection } from "./db";
 
 function base64url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes))
@@ -174,7 +175,26 @@ export async function createAuthorizedUserInOrg(
     throw new Error(`no membership row created for user ${user.id}`);
   }
 
+  // Step 20: a new company starts on Free, where one sales report is the
+  // whole month's allowance. The tests from earlier steps test reports,
+  // imports and members, not billing, so their companies start on Team,
+  // the most generous plan. The billing tests call setTestPlan themselves.
+  await setTestPlan(membership.organizationId, "team");
+
   return { accessToken, userId: user.id, orgId: membership.organizationId };
+}
+
+/** Puts a test company on a plan directly in Neon, as if Stripe's webhook
+ * had already confirmed it. Takes effect on the company's next tool call:
+ * it has no usage object yet, so the gate reads the plan from Neon then. */
+export async function setTestPlan(orgId: string, planId: "free" | "pro" | "team"): Promise<void> {
+  await withTenantConnection(env.DATABASE_URL, orgId, (client) =>
+    client.query(
+      `INSERT INTO company_plans (org_id, plan_id, status) VALUES ($1, $2, 'active')
+       ON CONFLICT (org_id) DO UPDATE SET plan_id = EXCLUDED.plan_id, status = 'active', updated_at = now()`,
+      [orgId, planId],
+    ),
+  );
 }
 
 /** Removes a user's membership row, simulating an admin removing them from

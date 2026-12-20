@@ -23,6 +23,7 @@ import {
   type PartialTotals,
 } from "./sales-report-queries";
 import { withSpan } from "./observability";
+import { planRefusalForWork } from "./billing/usage";
 
 export interface SalesReportParams {
   envelope: TenantEnvelope;
@@ -217,6 +218,15 @@ export class GenerateSalesReportWorkflow extends WorkflowEntrypoint<Env, SalesRe
         await forTenant(ctx, (client) =>
           refuseReport(client, envelope.orgId, reportId, "refused: the approver is no longer a company admin"),
         );
+        return;
+      }
+      // Step 20: the plan re-check. A cancellation after the report
+      // started means it was charged on a plan the company no longer has.
+      // event.timestamp is when the tool created this run, right after
+      // charging it, so no query is needed to know when it started.
+      const planRefusal = await planRefusalForWork(ctx, new Date(event.timestamp));
+      if (planRefusal) {
+        await forTenant(ctx, (client) => refuseReport(client, envelope.orgId, reportId, planRefusal));
         return;
       }
         await forTenant(ctx, (client) => publishReport(client, envelope.orgId, reportId, approverUserId));

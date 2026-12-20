@@ -142,3 +142,33 @@ plan at run time and stop if it was canceled in the meantime.
   writes an audit row as `service:stripe-webhook`.
 - Port 5432 to Neon was blocked from this machine while building this, so
   CI now runs `npm run migrate` before the tests.
+
+## The check on every call (build prompt 4)
+
+- `CompanyUsage` (`src/company-usage.ts`) is one Durable Object per company,
+  named `org:<orgId>`. It counts tool calls, AI searches, reports and
+  imported rows for the calendar month (UTC), and keeps a copy of the plan
+  that is never more than 10 minutes old. Neon stays the source of truth.
+- The gate (`src/billing/usage.ts`) runs in `fetch()` before the MCP
+  handler, so every `tools/call` is charged, a widget's included. At a limit,
+  the tool doesn't run and nothing is charged. The client gets a normal tool
+  result with `isError`, which says what ran out, when it resets and the
+  `/billing` link. `get_my_plan` and `upgrade_plan` are free, so a company at
+  its limit can still see why and fix it.
+- Reports and imported rows are charged when the work starts. If the work
+  uses 20% or more of a monthly limit (on Free, a single report), the tool
+  first asks the user to type CONFIRM, with step 16's sealed two-call
+  confirmation. The stateless handler can't send `input_required` or an
+  elicitation, so the sealed confirmation is the working path for both.
+- `upgrade_plan` returns a Stripe Checkout URL to open in the browser.
+  Companies that already pay get the billing portal instead, so no second
+  subscription is created. The plan changes only from the webhook, which
+  then copies it into `CompanyUsage`, and answers 500 if that copy fails,
+  so Stripe retries.
+- `invite_member` refuses an invitation past the plan's member limit,
+  counting pending invitations.
+- Run-time checks: an import batch, and a report about to publish, stop with
+  a recorded reason if the company canceled its plan after the work started.
+- The tests' companies start on Team (`setTestPlan` in
+  `src/test-auth-helpers.ts`). Their tests are about reports and imports,
+  not billing; prompt 5's billing tests set the plan they need.

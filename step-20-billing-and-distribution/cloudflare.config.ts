@@ -176,9 +176,12 @@ export default defineConfig((ctx) => {
       // code as exports.UserState / exports.CompanyEvents from
       // cloudflare:workers (typed), named with the step 7 tenant helpers,
       // never from tool input. SQLite storage is what the free plan supports.
+      // CompanyUsage (step 20) counts each company's monthly usage against
+      // its plan, named org:<orgId>.
       exports: {
         UserState: exports.durableObject({ storage: "sqlite" }),
         CompanyEvents: exports.durableObject({ storage: "sqlite" }),
+        CompanyUsage: exports.durableObject({ storage: "sqlite" }),
         GenerateSalesReportWorkflow: exports.workflow({ name: `${r.prefix}-sales-report` }),
       },
     },

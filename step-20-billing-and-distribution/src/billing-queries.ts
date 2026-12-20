@@ -78,6 +78,17 @@ export async function getCompanyPlan(client: Client, orgId: string): Promise<Com
   return { ...toPlan(row), status: row.status ?? "active", stripeCustomerId: row.stripe_customer_id };
 }
 
+/** When the company's subscription was canceled, or null if it isn't
+ * canceled. Background work started before this time was charged on a
+ * plan the company no longer has, so it stops at its run-time check. */
+export async function canceledAt(client: Client, orgId: string): Promise<Date | null> {
+  const { rows } = await client.query<{ last_event_at: Date | null }>(
+    "SELECT last_event_at FROM company_plans WHERE org_id = $1 AND status = 'canceled'",
+    [orgId],
+  );
+  return rows[0]?.last_event_at ?? null;
+}
+
 /** Stores the company's Stripe customer, only if it has none yet, and
  * returns whichever customer the company ends up with. Two admins clicking
  * Upgrade at once can each create a Stripe customer; only the first one

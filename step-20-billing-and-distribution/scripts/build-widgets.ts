@@ -35,6 +35,7 @@ const widgetNames = [
   "order-form",
   "task-status",
   "sales-report",
+  "plan-usage",
 ] as const;
 const exportNameFor: Record<(typeof widgetNames)[number], string> = {
   "kpi-cards": "KPI_CARDS_HTML",
@@ -44,6 +45,7 @@ const exportNameFor: Record<(typeof widgetNames)[number], string> = {
   "order-form": "ORDER_FORM_HTML",
   "task-status": "TASK_STATUS_HTML",
   "sales-report": "SALES_REPORT_HTML",
+  "plan-usage": "PLAN_USAGE_HTML",
 };
 
 function inlineExtAppsBundle(): string {

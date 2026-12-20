@@ -11,7 +11,7 @@
 import { exports } from "cloudflare:workers";
 import type { Client } from "pg";
 import { createMcpHandler } from "agents/mcp/server";
-import { McpServer, requireScopes } from "@modelcontextprotocol/server";
+import { McpServer, requireScopes, type CallToolResult, type ServerContext } from "@modelcontextprotocol/server";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 import { requireMcpAuth } from "@better-auth/mcp";
@@ -60,6 +60,9 @@ import {
 } from "./import";
 import { UserState, type Draft, type DraftLineItem } from "./user-state";
 import { CompanyEvents } from "./company-events";
+import { CompanyUsage } from "./company-usage";
+import { chargeWork, gateToolCall, largeCostMessage, planAndUsage, planRefusalForWork, resetsOn } from "./billing/usage";
+import { billingPageUrl, isCompanyAdmin, startCheckout, startPortal } from "./billing/checkout";
 import {
   EVENT_TYPES,
   recordEvent,
@@ -102,6 +105,7 @@ import {
   ORDER_FORM_RESOURCE_URI,
   TASK_STATUS_RESOURCE_URI,
   SALES_REPORT_RESOURCE_URI,
+  PLAN_USAGE_RESOURCE_URI,
 } from "./widgets";
 import {
   TASKS_EXTENSION_ID,
@@ -133,7 +137,7 @@ const designComparisonNames = Object.keys(DESIGN_COMPARISONS) as [
 // entrypoint (this file). Tool handlers reach the Durable Objects through
 // the typed `exports` from cloudflare:workers, and the Workflow through
 // the SALES_REPORT_WORKFLOW binding (which the tests need to introspect it).
-export { UserState, GenerateSalesReportWorkflow, CompanyEvents };
+export { UserState, GenerateSalesReportWorkflow, CompanyEvents, CompanyUsage };
 
 // Zod's enum() needs a non-empty tuple of literal strings — same reasoning
 // as businessQuestionNames/designComparisonNames above.
@@ -184,6 +188,36 @@ async function embeddingRateLimitError(caller: TenantContext): Promise<{ content
     ],
     isError: true,
   };
+}
+
+/** Step 20: before work that counts against a monthly plan limit (a sales
+ * report, imported rows). If the work uses 20% or more of the limit, the
+ * first call asks the user to confirm, stating how much it uses, with step
+ * 16's sealed two-call confirmation. Then the work is charged. Returns a
+ * tool result to return instead (the question, a refusal or a plan-limit
+ * error), or null once the work is confirmed and charged. */
+async function confirmAndCharge(
+  caller: TenantContext,
+  ctx: ServerContext,
+  toolName: string,
+  args: { confirm?: string; confirmationToken?: string } & Record<string, unknown>,
+  meter: "reports" | "importRows",
+  amount: number,
+  pendingOutput: Record<string, unknown>,
+): Promise<CallToolResult | null> {
+  const message = await largeCostMessage(caller, meter, amount);
+  if (message) {
+    const confirmation = await requestConfirmation(toolName, args, ctx, {
+      message: `${message} Nothing has started yet.`,
+      requiredWord: "CONFIRM",
+      pendingOutput,
+    });
+    if (confirmation.status === "ask") return confirmation.result;
+    if (confirmation.status === "refused") {
+      return { content: [{ type: "text", text: `400: ${confirmation.reason}` }], isError: true };
+    }
+  }
+  return chargeWork(caller, meter === "reports" ? { reports: amount } : { importRows: amount });
 }
 
 /** Called with the same `client` forTenant already opened for the order
@@ -1221,6 +1255,28 @@ function createServer(): McpServer {
           { field: "status", value: "pending" },
         ],
       });
+      if (!existingInvitation) {
+        // Step 20: the plan's member limit. Pending invitations count too,
+        // so a company can't invite past the limit and have them all accept.
+        const { plan } = await planAndUsage(caller);
+        const seats = await caller.env.DB.prepare(
+          `SELECT (SELECT COUNT(*) FROM member WHERE organizationId = ?1)
+                + (SELECT COUNT(*) FROM invitation WHERE organizationId = ?1 AND status = 'pending') AS n`,
+        )
+          .bind(caller.orgId)
+          .first<{ n: number }>();
+        if ((seats?.n ?? 0) >= plan.limits.maxMembers) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Plan limit reached: the ${plan.name} plan allows ${plan.limits.maxMembers} members, counting pending invitations, and your company has ${seats?.n ?? 0}. Remove a member, or upgrade at ${billingPageUrl(caller.env)} (it opens outside the chat), or call upgrade_plan.`,
+              },
+            ],
+            isError: true,
+          };
+        }
+      }
       const invitation =
         existingInvitation ??
         (await ctx.adapter.create<Record<string, unknown>, { id: string }>({
@@ -1550,10 +1606,13 @@ function createServer(): McpServer {
         `Import historical orders from CSV text for your own company, in the background. The CSV's first line must be exactly:\n${CSV_HEADER}\nEach later line is one order: an existing or new customer (matched by email — new ones are created, existing ones are never overwritten), an existing product in your catalog (matched by name, case-sensitive), a positive whole quantity, and optionally a historical unit_price (otherwise the catalog's current price is used) and order_date in YYYY-MM-DD (otherwise today). Returns an import id right away — call get_import_status with it to see progress and which rows failed, and why. Admins only, and kept under ${MAX_CSV_CHARS} characters and ${MAX_IMPORT_ROWS} rows per call for now (a future step adds direct file uploads for larger files).`,
       inputSchema: z.object({
         csv: z.string().min(1).max(MAX_CSV_CHARS).describe(`CSV text: header "${CSV_HEADER}" then one row per order.`),
+        confirm: z.string().optional().describe("Type CONFIRM to confirm, once asked."),
+        confirmationToken: z.string().optional().describe("Echo back the token this tool returned when it first asked for confirmation."),
       }),
       outputSchema: z.object({
         importId: z.string(),
         totalRows: z.number(),
+        ...pendingConfirmationShape,
       }),
       annotations: {
         title: "Bulk import orders from CSV",
@@ -1564,7 +1623,7 @@ function createServer(): McpServer {
       },
       scopeChallenge: needsAdmin,
     },
-    async ({ csv }) => {
+    async ({ csv, confirm, confirmationToken }, ctx) => {
       const caller = getCaller();
       const limitError = await rateLimitError(caller);
       if (limitError) return limitError;
@@ -1583,6 +1642,16 @@ function createServer(): McpServer {
         }
         throw err;
       }
+      const notCharged = await confirmAndCharge(
+        caller,
+        ctx,
+        "bulk_import_orders",
+        { csv, confirm, confirmationToken },
+        "importRows",
+        rows.length,
+        { importId: "", totalRows: rows.length },
+      );
+      if (notCharged) return notCharged;
       const importId = crypto.randomUUID();
       await forTenant(caller, (client) =>
         client.query(
@@ -1687,9 +1756,12 @@ function createServer(): McpServer {
         "Start generating a sales report for one calendar year, in the background: totals by month, by product, and by customer. Use this for an ordinary single-year report request. If the user wants a range of years, or wants to watch the run as a task and cancel it, use generate_sales_report instead. Returns a report id right away — call get_report_status with it to watch progress. Once the totals are ready, a company admin must call approve_report before the report is published.",
       inputSchema: z.object({
         year: z.number().int().min(2000).max(2100).describe("The calendar year to report on, e.g. 2026."),
+        confirm: z.string().optional().describe("Type CONFIRM to confirm, once asked."),
+        confirmationToken: z.string().optional().describe("Echo back the token this tool returned when it first asked for confirmation."),
       }),
       outputSchema: z.object({
         reportId: z.string(),
+        ...pendingConfirmationShape,
       }),
       annotations: {
         title: "Start a yearly sales report",
@@ -1700,10 +1772,20 @@ function createServer(): McpServer {
       },
       scopeChallenge: needsWrite,
     },
-    async ({ year }) => {
+    async ({ year, confirm, confirmationToken }, ctx) => {
       const caller = getCaller();
       const limitError = await rateLimitError(caller);
       if (limitError) return limitError;
+      const notCharged = await confirmAndCharge(
+        caller,
+        ctx,
+        "start_sales_report",
+        { year, confirm, confirmationToken },
+        "reports",
+        1,
+        { reportId: "" },
+      );
+      if (notCharged) return notCharged;
       const reportId = crypto.randomUUID();
       await forTenant(caller, (client) =>
         client.query(
@@ -1889,8 +1971,11 @@ function createServer(): McpServer {
           .max(2100)
           .optional()
           .describe("The last calendar year, when reporting on more than one year. Omit for a single-year report."),
+        confirm: z.string().optional().describe("Type CONFIRM to confirm, once asked."),
+        confirmationToken: z.string().optional().describe("Echo back the token this tool returned when it first asked for confirmation."),
       }),
       outputSchema: z.object({
+        ...pendingConfirmationShape,
         reportId: z.string(),
         year: z.number(),
         endYear: z.number().nullable(),
@@ -1912,7 +1997,7 @@ function createServer(): McpServer {
         openWorldHint: false,
       },
     },
-    async ({ year, endYear }, ctx) => {
+    async ({ year, endYear, confirm, confirmationToken }, ctx) => {
       const caller = getCaller();
       const limitError = await rateLimitError(caller);
       if (limitError) return limitError;
@@ -1922,6 +2007,16 @@ function createServer(): McpServer {
           isError: true,
         };
       }
+      const notCharged = await confirmAndCharge(
+        caller,
+        ctx,
+        "generate_sales_report",
+        { year, endYear, confirm, confirmationToken },
+        "reports",
+        1,
+        { reportId: "", year, endYear: endYear ?? null, status: "waiting_confirmation", refusedReason: null, summary: null },
+      );
+      if (notCharged) return notCharged;
       const multiYear = endYear !== undefined && endYear > year;
       const reportId = crypto.randomUUID();
       await forTenant(caller, (client) =>
@@ -1965,6 +2060,135 @@ function createServer(): McpServer {
       };
     },
   ).update({ scopeChallenge: needsWrite });
+
+  // Step 20: the plan. Both tools are free (src/billing/meters.ts), so a
+  // company that has hit a limit can still see why and fix it.
+  registerAppTool(
+    server,
+    "get_my_plan",
+    {
+      title: "Get my company's plan and usage",
+      description:
+        "Show your company's Stockroom plan (Free, Pro or Team), its status, and this month's usage against each limit (tool calls, AI searches, sales reports, imported rows, members), with the date usage resets, shown as a plan card. Call it when the user asks what plan they're on or how much they've used, or after a plan-limit error or an upgrade. Never counts against the plan.",
+      _meta: { ui: { resourceUri: PLAN_USAGE_RESOURCE_URI } },
+      inputSchema: z.object({}),
+      outputSchema: z.object({
+        plan: z.object({
+          planId: z.enum(["free", "pro", "team"]),
+          name: z.string(),
+          status: z.enum(["active", "past_due", "canceled"]),
+          priceCents: z.number(),
+        }),
+        meters: z.array(z.object({ meter: z.string(), label: z.string(), used: z.number(), limit: z.number() })),
+        month: z.string(),
+        resetsOn: z.string(),
+        billingUrl: z.string(),
+      }),
+      annotations: {
+        title: "Get my company's plan and usage",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async () => {
+      const caller = getCaller();
+      const { plan, usage, month } = await planAndUsage(caller);
+      const members = await caller.env.DB.prepare("SELECT COUNT(*) AS n FROM member WHERE organizationId = ?")
+        .bind(caller.orgId)
+        .first<{ n: number }>();
+      const meters = [
+        { meter: "calls", label: "Tool calls", used: usage.calls, limit: plan.limits.monthlyCalls },
+        { meter: "aiCalls", label: "AI searches", used: usage.aiCalls, limit: plan.limits.monthlyAiCalls },
+        { meter: "reports", label: "Sales reports", used: usage.reports, limit: plan.limits.monthlyReports },
+        { meter: "importRows", label: "Imported rows", used: usage.importRows, limit: plan.limits.monthlyImportRows },
+        { meter: "members", label: "Members", used: members?.n ?? 0, limit: plan.limits.maxMembers },
+      ];
+      const structuredContent = {
+        plan: { planId: plan.planId, name: plan.name, status: plan.status, priceCents: plan.priceCents },
+        meters,
+        month,
+        resetsOn: resetsOn(month),
+        billingUrl: billingPageUrl(caller.env),
+      };
+      const summary = meters.map((m) => `${m.label}: ${m.used} of ${m.limit}`).join("; ");
+      return {
+        content: [
+          {
+            type: "text",
+            text: `${plan.name} plan (${plan.status}). This month: ${summary}. Usage resets on ${structuredContent.resetsOn}. Billing page: ${structuredContent.billingUrl}`,
+          },
+        ],
+        structuredContent,
+      };
+    },
+  ).update({ scopeChallenge: needsRead });
+
+  server.registerTool(
+    "upgrade_plan",
+    {
+      title: "Upgrade the company's plan",
+      description:
+        "Start an upgrade of your company's plan to Pro ($29 a month) or Team ($99 a month). Admins only. Returns a Stripe page for the user to open in their browser: payment happens there, never in the chat, so never ask the user for card details. The plan changes only after Stripe confirms the payment; afterwards call get_my_plan to show it. A company that already pays gets Stripe's billing portal instead, where its plan can be changed or canceled.",
+      inputSchema: z.object({
+        plan: z.enum(["pro", "team"]).describe("The plan to move to."),
+      }),
+      outputSchema: z.object({
+        url: z.string(),
+        opensIn: z.literal("browser"),
+        planChanged: z.literal(false),
+      }),
+      annotations: {
+        title: "Upgrade the company's plan",
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
+      scopeChallenge: needsAdmin,
+    },
+    async ({ plan }) => {
+      const caller = getCaller();
+      const limitError = await rateLimitError(caller);
+      if (limitError) return limitError;
+      // Re-checked live in D1 by startCheckout too; this gives the clearer
+      // message first.
+      if (!(await isCompanyAdmin(caller.env, caller.userId, caller.orgId))) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `403: only a company admin can change the plan. Ask an admin to upgrade at ${billingPageUrl(caller.env)}.`,
+            },
+          ],
+          isError: true,
+        };
+      }
+      const current = (await planAndUsage(caller)).plan;
+      // A second Checkout would start a second subscription, so a company
+      // that already pays changes its plan in Stripe's portal instead.
+      const paying = current.planId !== "free" && current.status !== "canceled";
+      const started = paying
+        ? await startPortal(caller.env, { orgId: caller.orgId, userId: caller.userId })
+        : await startCheckout(caller.env, { orgId: caller.orgId, userId: caller.userId, planId: plan });
+      if (!started.ok) {
+        return { content: [{ type: "text", text: `400: ${started.reason}` }], isError: true };
+      }
+      const text = paying
+        ? `Your company already pays for ${current.name}. Open Stripe's billing portal in your browser to switch to ${plan === "pro" ? "Pro" : "Team"}: ${started.url}`
+        : `Open this Stripe Checkout page in your browser to pay for ${plan === "pro" ? "Pro ($29 a month)" : "Team ($99 a month)"}: ${started.url}`;
+      return {
+        content: [
+          {
+            type: "text",
+            text: `${text}\nThe plan has not changed yet: it changes only when Stripe confirms the payment. Then call get_my_plan.`,
+          },
+        ],
+        structuredContent: { url: started.url, opensIn: "browser" as const, planChanged: false as const },
+      };
+    },
+  );
 
   server.registerTool(
     "subscribe_to_events",
@@ -2234,10 +2458,17 @@ const worker: ExportedHandler<Env> = {
         // handler.fetch(req, ...) ever consumes req's own body — clone()
         // gives this an independent copy of the stream, so reading it here
         // never starves the real dispatch below.
-        const toolName = extractToolCallName(await req.clone().text());
+        const requestBody = await req.clone().text();
+        const toolName = extractToolCallName(requestBody);
         const requestId = crypto.randomUUID();
         const startedAt = Date.now();
-        const response = await runWithTenant(caller, () => handler.fetch(req, { authInfo }));
+        // Step 20: the plan check, here rather than in each tool, so every
+        // tool call (a widget's callServerTool included, and any tool added
+        // later) is charged against the company's monthly plan before it
+        // runs. A refused call never reaches the MCP handler; its refusal
+        // is still audited below like any other failed call.
+        const refusal = await gateToolCall(caller, requestBody);
+        const response = refusal ?? (await runWithTenant(caller, () => handler.fetch(req, { authInfo })));
         if (toolName) {
           // Cloned before anything reads the original response's body, so
           // the copy returned to the caller below is untouched; both the
@@ -2355,6 +2586,24 @@ async function processImportQueueBatch(batch: MessageBatch<ImportBatchMessage>, 
             rowNumbers,
             "refused: the user who started this import is no longer a company admin",
           ),
+        );
+        message.ack();
+        continue;
+      }
+
+      // Step 20: the plan re-check, beside the role re-check above. A
+      // cancellation after the import started stops its remaining batches.
+      const startedAt = await forTenant(tenantCtx, async (client) => {
+        const { rows: found } = await client.query<{ created_at: Date }>(
+          "SELECT created_at FROM imports WHERE org_id = $1 AND import_id = $2",
+          [envelope.orgId, importId],
+        );
+        return found[0]?.created_at ?? new Date(0);
+      });
+      const planRefusal = await planRefusalForWork(tenantCtx, startedAt);
+      if (planRefusal) {
+        await forTenant(tenantCtx, (client) =>
+          refuseImportRows(client, envelope.orgId, importId, rowNumbers, planRefusal),
         );
         message.ack();
         continue;

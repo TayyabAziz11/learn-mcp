@@ -23,6 +23,7 @@ import {
 } from "../billing-queries";
 import { forBilling, lookupBillingOrg } from "../tenant-router";
 import { verifyStripeEvent } from "./stripe";
+import { syncPlanCopy } from "./usage";
 
 /** What one event asks for, once the company is known. */
 interface PlanChange {
@@ -116,6 +117,18 @@ export async function handleStripeWebhook(request: Request, env: Env): Promise<R
     await recordBillingAudit(client, change.orgId, event.type, didApply);
     return didApply;
   });
+
+  // Copy the plan, as Neon now has it, into the company's usage object, so
+  // the next tool call is checked against it. Done for a repeated event
+  // too: if this copy failed last time, Stripe's retry repairs it. If it
+  // fails now, a 500 makes Stripe retry (and the copy expires within ten
+  // minutes anyway).
+  try {
+    await syncPlanCopy({ env, orgId: change.orgId });
+  } catch (err) {
+    console.error(`stripe webhook: plan copy for org ${change.orgId} failed:`, err);
+    return json(500, { error: "Plan saved, but its copy wasn't updated. Retry." });
+  }
 
   return json(200, { received: true, applied });
 }
