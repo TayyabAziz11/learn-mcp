@@ -220,3 +220,21 @@ section 6). OpenAI's section 5.1 forbids showing plans, promoting upgrades
 or linking to checkout, so a `chatgpt-directory` profile, chosen from the
 token's OAuth client, keeps every limit but drops `upgrade_plan`, the
 `/billing` link and the widget's button.
+
+## Eval pass: why the dashboard prompts name Stockroom
+
+The first step 20 run on staging (`c6d10e2`, 2026-12-20) gave claude.ai
+28/30 on the regression set, run in one chat. The dashboard set runs each
+prompt in a fresh chat, and there claude.ai (Sonnet 5.5) behaved
+differently from step 19's run. When the prompt named no connector, it
+searched the connector registry and asked which source to use, instead of
+calling a tool. Prompts 1, 3 and 5 stopped there. Nothing in step 20's
+server changes this: it's how the client picks a connector. So every
+dashboard prompt now starts with "In Stockroom," (each prompt's notes say
+so), and both sets were run again, in both clients, on the commit that
+made that change.
+
+The two regression fails in that first run came from the order of the
+prompts, not the tools. Prompt 21 ("place the draft") follows prompt 20,
+which had just discarded the draft. Prompt 26 (approve `2222…`) follows
+prompt 25, which had shown `2222…` isn't a valid UUID.

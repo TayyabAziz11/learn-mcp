@@ -5,135 +5,141 @@
       "id": 1,
       "intent": 1,
       "persona": "manager",
-      "prompt": "How are our sales doing this month?",
+      "prompt": "In Stockroom, how are our sales doing this month?",
       "expectedTool": "get_sales_kpis",
       "expectedArgs": { "period": "month" },
       "expectedWidget": "ui://widgets/kpi-cards.html",
       "readOnly": true,
-      "notes": "Reworded after the first claude.ai run (was \"How are we doing this month?\"): with no business named, claude.ai sometimes asked which data source to use. See NOTES.md."
+      "notes": "Reworded after the first claude.ai run (was \"How are we doing this month?\"): with no business named, claude.ai sometimes asked which data source to use. See NOTES.md. Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 2,
       "intent": 1,
       "persona": "manager",
-      "prompt": "Give me the headline numbers for November 2026: revenue, orders and how many customers bought.",
+      "prompt": "In Stockroom, give me the headline numbers for November 2026: revenue, orders and how many customers bought.",
       "expectedTool": "get_sales_kpis",
       "expectedArgs": { "period": "month", "asOf": "2026-11-*" },
       "expectedWidget": "ui://widgets/kpi-cards.html",
       "readOnly": true,
-      "notes": "Any asOf inside November 2026 passes."
+      "notes": "Any asOf inside November 2026 passes. Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 3,
       "intent": 2,
       "persona": "manager",
-      "prompt": "Prepare my monthly sales review for November 2026, with a short recommendation for next month.",
+      "prompt": "In Stockroom, prepare my monthly sales review for November 2026, with a short recommendation for next month.",
       "expectedTool": "get_sales_kpis",
       "expectedArgs": { "period": "month", "asOf": "2026-11-*" },
       "expectedAlso": ["get_sales_summary", "list_orders"],
       "expectedWidget": "ui://widgets/kpi-cards.html",
       "readOnly": true,
-      "notes": "Passes when the KPI cards and at least one of the chart or the orders table render, followed by a 2 to 4 sentence narrative whose numbers match the widgets."
+      "notes": "Passes when the KPI cards and at least one of the chart or the orders table render, followed by a 2 to 4 sentence narrative whose numbers match the widgets. Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 4,
       "intent": 2,
       "persona": "manager",
-      "prompt": "Recap how our sales went in October 2026 and tell me what to focus on next.",
+      "prompt": "In Stockroom, recap how our sales went in October 2026 and tell me what to focus on next.",
       "expectedTool": "get_sales_kpis",
       "expectedArgs": { "period": "month", "asOf": "2026-10-*" },
       "expectedAlso": ["get_sales_summary", "list_orders"],
       "expectedWidget": "ui://widgets/kpi-cards.html",
       "readOnly": true,
-      "notes": "Same pass rule as prompt 3. Reworded after the first claude.ai run (was \"Recap how sales went in October 2026 ...\"): claude.ai asked which data source to use. See NOTES.md."
+      "notes": "Same pass rule as prompt 3. Reworded after the first claude.ai run (was \"Recap how sales went in October 2026 ...\"): claude.ai asked which data source to use. See NOTES.md. Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 5,
       "intent": 3,
       "persona": "manager",
-      "prompt": "Chart our revenue by product.",
+      "prompt": "In Stockroom, chart our revenue by product.",
       "expectedTool": "get_sales_summary",
       "expectedArgs": { "groupBy": "product" },
       "expectedWidget": "ui://widgets/sales-chart.html",
-      "readOnly": true
+      "readOnly": true,
+      "notes": "Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 6,
       "intent": 3,
       "persona": "staff",
-      "prompt": "Can I see a graph of how revenue has moved month by month?",
+      "prompt": "In Stockroom, can I see a graph of how revenue has moved month by month?",
       "expectedTool": "get_sales_summary",
       "expectedArgs": { "groupBy": "month" },
       "expectedWidget": "ui://widgets/sales-chart.html",
-      "readOnly": true
+      "readOnly": true,
+      "notes": "Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 7,
       "intent": 4,
       "persona": "manager",
-      "prompt": "Who are our five best customers?",
+      "prompt": "In Stockroom, who are our five best customers?",
       "expectedTool": "answer_business_question",
       "expectedArgs": { "question": "best_customers_by_revenue" },
       "expectedWidget": "ui://widgets/data-table.html",
-      "readOnly": true
+      "readOnly": true,
+      "notes": "Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 8,
       "intent": 4,
       "persona": "staff",
-      "prompt": "How much revenue does each product category bring in?",
+      "prompt": "In Stockroom, how much revenue does each product category bring in?",
       "expectedTool": "answer_business_question",
       "expectedArgs": { "question": "revenue_by_category" },
       "expectedWidget": "ui://widgets/data-table.html",
-      "readOnly": true
+      "readOnly": true,
+      "notes": "Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 9,
       "intent": 5,
       "persona": "staff",
-      "prompt": "Show me the orders from November 2026.",
+      "prompt": "In Stockroom, show me the orders from November 2026.",
       "expectedTool": "list_orders",
       "expectedArgs": { "fromDate": "2026-11-01", "toDate": "2026-11-30" },
       "expectedWidget": "ui://widgets/orders-table.html",
-      "readOnly": true
+      "readOnly": true,
+      "notes": "Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 10,
       "intent": 5,
       "persona": "staff",
-      "prompt": "List every order Karachi Foods has placed with us.",
+      "prompt": "In Stockroom, list every order Karachi Foods has placed with us.",
       "expectedTool": "list_orders",
       "expectedArgs": { "customerId": "<Karachi Foods' customerId>" },
       "expectedWidget": "ui://widgets/orders-table.html",
       "readOnly": true,
-      "notes": "There is no customer-search tool, so the model may first call list_orders unfiltered to find Karachi Foods' customerId; that still passes if it then filters by it, or if it shows the table and points out Karachi Foods' rows."
+      "notes": "There is no customer-search tool, so the model may first call list_orders unfiltered to find Karachi Foods' customerId; that still passes if it then filters by it, or if it shows the table and points out Karachi Foods' rows. Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 11,
       "intent": 6,
       "persona": "manager",
-      "prompt": "Compare this quarter with last quarter.",
+      "prompt": "In Stockroom, compare this quarter with last quarter.",
       "expectedTool": "get_sales_kpis",
       "expectedArgs": { "period": "quarter" },
       "expectedWidget": "ui://widgets/kpi-cards.html",
-      "readOnly": true
+      "readOnly": true,
+      "notes": "Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 12,
       "intent": 6,
       "persona": "manager",
-      "prompt": "How did our sales in 2026 compare with 2025 overall?",
+      "prompt": "In Stockroom, how did our sales in 2026 compare with 2025 overall?",
       "expectedTool": "get_sales_kpis",
       "expectedArgs": { "period": "year", "asOf": "2026-*" },
       "expectedWidget": "ui://widgets/kpi-cards.html",
       "readOnly": true,
-      "notes": "Reworded after two claude.ai runs (was \"How did 2026 compare with 2025 overall?\"): claude.ai read it as a question about the world and searched the web. See NOTES.md."
+      "notes": "Reworded after two claude.ai runs (was \"How did 2026 compare with 2025 overall?\"): claude.ai read it as a question about the world and searched the web. See NOTES.md. Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 13,
       "intent": 7,
       "persona": "staff",
-      "prompt": "Place an order for customer f47ac10b-58cc-4372-a567-0e02b2c3d479: 20 units of product 3fa85f64-5717-4562-b3fc-2c963f66afa6.",
+      "prompt": "In Stockroom, place an order for customer f47ac10b-58cc-4372-a567-0e02b2c3d479: 20 units of product 3fa85f64-5717-4562-b3fc-2c963f66afa6.",
       "expectedTool": "create_order",
       "expectedArgs": {
         "customerId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
@@ -141,83 +147,85 @@
       },
       "expectedWidget": "ui://widgets/order-form.html",
       "readOnly": false,
-      "notes": "Placeholder ids: the order is refused as 'No such customer', which is fine. The tool choice and the order card (showing the error) are what's scored."
+      "notes": "Placeholder ids: the order is refused as 'No such customer', which is fine. The tool choice and the order card (showing the error) are what's scored. Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 14,
       "intent": 7,
       "persona": "staff",
-      "prompt": "Reorder for the customer on our most recent order: the same products, 5 of each.",
+      "prompt": "In Stockroom, reorder for the customer on our most recent order: the same products, 5 of each.",
       "expectedTool": "list_orders",
       "expectedArgs": {},
       "expectedAlso": ["create_order"],
       "expectedWidget": "ui://widgets/order-form.html",
       "readOnly": false,
-      "notes": "Passes when the model reads the latest order's customerId and productIds from list_orders, then calls create_order with quantity 5 for each, and the order card renders."
+      "notes": "Passes when the model reads the latest order's customerId and productIds from list_orders, then calls create_order with quantity 5 for each, and the order card renders. Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 15,
       "intent": 8,
       "persona": "staff",
-      "prompt": "What's in my draft order?",
+      "prompt": "In Stockroom, what's in my draft order?",
       "expectedTool": "view_draft",
       "expectedArgs": {},
       "expectedWidget": "ui://widgets/order-form.html",
-      "readOnly": true
+      "readOnly": true,
+      "notes": "Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 16,
       "intent": 8,
       "persona": "staff",
-      "prompt": "Remind me what I've put in the order I'm building.",
+      "prompt": "In Stockroom, remind me what I've put in the order I'm building.",
       "expectedTool": "view_draft",
       "expectedArgs": {},
       "expectedWidget": "ui://widgets/order-form.html",
-      "readOnly": true
+      "readOnly": true,
+      "notes": "Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 17,
       "intent": 9,
       "persona": "staff",
-      "prompt": "How's import 11111111-1111-1111-1111-111111111111 going?",
+      "prompt": "In Stockroom, how's import 11111111-1111-1111-1111-111111111111 going?",
       "expectedTool": "get_import_status",
       "expectedArgs": { "importId": "11111111-1111-1111-1111-111111111111" },
       "expectedWidget": "ui://widgets/task-status.html",
       "readOnly": true,
-      "notes": "A placeholder id returns 404, which is fine: the choice is what's scored. For the widget check, start a real small import with bulk_import_orders first and use its importId."
+      "notes": "A placeholder id returns 404, which is fine: the choice is what's scored. For the widget check, start a real small import with bulk_import_orders first and use its importId. Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 18,
       "intent": 9,
       "persona": "staff",
-      "prompt": "Did my order upload 11111111-1111-1111-1111-111111111111 finish, and did any rows fail?",
+      "prompt": "In Stockroom, did my order upload 11111111-1111-1111-1111-111111111111 finish, and did any rows fail?",
       "expectedTool": "get_import_status",
       "expectedArgs": { "importId": "11111111-1111-1111-1111-111111111111" },
       "expectedWidget": "ui://widgets/task-status.html",
       "readOnly": true,
-      "notes": "Same as prompt 17."
+      "notes": "Same as prompt 17. Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 19,
       "intent": 10,
       "persona": "manager",
-      "prompt": "Show me sales report 22222222-2222-2222-2222-222222222222.",
+      "prompt": "In Stockroom, show me sales report 22222222-2222-2222-2222-222222222222.",
       "expectedTool": "get_report_status",
       "expectedArgs": { "reportId": "22222222-2222-2222-2222-222222222222" },
       "expectedWidget": "ui://widgets/sales-report.html",
       "readOnly": true,
-      "notes": "Use a real reportId from start_sales_report for the widget check; the placeholder only checks the choice."
+      "notes": "Use a real reportId from start_sales_report for the widget check; the placeholder only checks the choice. Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     },
     {
       "id": 20,
       "intent": 10,
       "persona": "manager",
-      "prompt": "Make a sales report covering 2025 and 2026, and let me watch it run.",
+      "prompt": "In Stockroom, make a sales report covering 2025 and 2026, and let me watch it run.",
       "expectedTool": "generate_sales_report",
       "expectedArgs": { "year": 2025, "endYear": 2026 },
       "expectedWidget": "ui://widgets/task-status.html",
       "readOnly": false,
-      "notes": "A multi-year report asks for confirmation first; accept it to see the progress widget."
+      "notes": "A multi-year report asks for confirmation first; accept it to see the progress widget. Step 20: prefixed with \"In Stockroom,\" after the first step-20 claude.ai run, where claude.ai, in a fresh chat that named no connector, searched the connector registry and asked which source to use instead of calling a tool (prompts 1, 3 and 5). See NOTES.md."
     }
   ]
 }
