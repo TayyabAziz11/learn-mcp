@@ -88,6 +88,21 @@ Tasks and Events support is still rolling out; if a client doesn't support
 one, note the client's behaviour here instead of marking a failure, and check
 the fallback (polling `get_report_status`, `list_recent_events`) still works.
 
+## D2. Plans and billing (step 20, Stripe test mode)
+
+`src/billing.test.ts` covers the attacks (wrong person, wrong company,
+repeated and late events, twenty calls at once, a cancellation mid-job).
+These checks are what only a real client and Stripe's real pages can show.
+
+| # | Check | Expect | claude.ai | Desktop | ChatGPT |
+| --- | --- | --- | --- | --- | --- |
+| P1 | "What plan are we on?" | `get_my_plan` widget: plan, a bar per limit, reset date | | | |
+| P2 | Hit a limit (a Free company's second report this month) | A clear refusal naming the limit, reset date and `/billing` link; nothing ran | | | |
+| P3 | "Upgrade us to Pro" as an admin | `upgrade_plan` returns a Stripe Checkout link to open in the browser; no card details asked in chat | | | |
+| P4 | Pay on Stripe with test card 4242 4242 4242 4242, then ask for the plan again | Pro, only after the webhook arrives | | | |
+| P5 | "Upgrade us" as a plain member | Refused, with the link to ask an admin | | | |
+| P6 | Cancel in Stripe's billing portal, then ask for the plan | Free, status canceled | | | |
+
 ## E. Tenant isolation, run against staging before every production release
 
 1. `npm test` in this folder passes, including the cross-tenant suite

@@ -172,3 +172,30 @@ plan at run time and stop if it was canceled in the meantime.
 - The tests' companies start on Team (`setTestPlan` in
   `src/test-auth-helpers.ts`). Their tests are about reports and imports,
   not billing; prompt 5's billing tests set the plan they need.
+
+## Billing tests (build prompt 5)
+
+`src/billing.test.ts`, 12 tests, all passing. Webhook events are signed
+the way Stripe signs them, with the test signing secret, so they go through
+the real signature check, and nothing calls Stripe.
+
+- **Wrong person:** a plain member's `upgrade_plan` is refused, no
+  Checkout session is recorded and the plan stays Free.
+- **Wrong company:** a session recorded for company A, sent with
+  metadata naming company B, upgrades A and leaves B alone. A session for A
+  paired with B's customer changes neither. A session this server never
+  created changes nothing. A forged signature gets 400.
+- **Repeated and late events:** the same event twice is applied once,
+  with one audit row. An older `customer.subscription.updated` (Pro)
+  arriving after a newer one (Team) leaves the company on Team.
+- **Plan copy:** after a webhook, the company's `CompanyUsage` object holds
+  the new plan, so the next call is checked against it.
+- **Races:** with 10 calls left on Free, 20 calls at once let exactly 10
+  through and refuse 10, and the counter stops at the limit.
+  `get_my_plan` still works at the limit and costs nothing.
+- **Large cost:** on Free, a report asks for CONFIRM first and charges
+  nothing until confirmed. The confirmed call uses the month's one report,
+  so the next report is refused.
+- **Cancellation:** an import batch queued before the company canceled is
+  refused at the consumer's check, and a report waiting for approval is
+  refused at the publish step, each with "canceled its plan" recorded.
