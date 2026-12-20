@@ -63,8 +63,14 @@ jobs:
           WORKERS_AI_API_TOKEN=
           CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=${{ secrets.STEP_20_HYPERDRIVE_CONNECTION_STRING }}
           CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE=${{ secrets.STEP_20_HYPERDRIVE_CONNECTION_STRING }}
+          STRIPE_SECRET_KEY=sk_test_not_used_by_the_tests
+          STRIPE_WEBHOOK_SECRET=whsec_ci_$(openssl rand -hex 24)
           EOF
       - run: npm run typecheck
+      # The tests run against the step-20-staging branch, so it needs any
+      # new migration (for example 0018_billing.sql) before they start.
+      # Already-applied migrations are skipped.
+      - run: npm run migrate
       - run: npm test
       - name: Check architecture boundaries
         run: bash scripts/check-architecture.sh

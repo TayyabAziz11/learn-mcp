@@ -38,3 +38,107 @@ dates, which stops `npm test` and `cf dev`.
 
 Local check on 2026-12-19: typecheck clean, architecture check passed,
 tests 119 passed and 1 skipped (17 files, against `step-20-staging`).
+
+The first staging deploy was made by hand with `--secrets-file` (fresh
+staging-only secrets, file deleted afterwards), because Cloudflare won't
+create a new Worker without its required secrets. CI deploys staging from
+then on.
+
+## Plan design (build prompt 2)
+
+From book lessons 17.9 and 20.15: the plan check runs on the server on
+every call, widget calls take the same path, a failed check is a tool error
+with the one link that fixes it, and payment happens on Stripe's page, with
+the server told only by a webhook.
+
+### Plans
+
+| | Free | Pro | Team |
+| --- | --- | --- | --- |
+| Price | $0 | $29 a month | $99 a month |
+| Tool calls a month | 300 | 5,000 | 25,000 |
+| AI searches a month (`find_products`, `search_sales_policy`, `add_policy_document`) | 30 | 1,000 | 5,000 |
+| Sales reports a month | 1 | 20 | 100 |
+| Import rows a month | 200 | 10,000 | 100,000 |
+| Members | 2 | 5 | 25 |
+
+Why these numbers (estimates, to check against the pricing pages): the
+fixed cost is Workers Paid ($5 a month per account) plus Neon (about $5 to
+$20 a month at this size). A plain tool call costs a fraction of a cent;
+embeddings, year-long reports and bulk imports cost the most, so they get
+their own, smaller meters. Free costs almost nothing to serve, and one Pro
+company covers its share of the fixed costs several times over after
+Stripe's fee (about 2.9% + 30¢).
+
+The month is a calendar month in UTC. A call counts when it starts, even if
+it then fails. `get_my_plan` and `upgrade_plan` never count, so a company at
+its limit can still see why and fix it.
+
+### Where things live
+
+- Neon: `plans` (the catalogue), `company_plans` (each company's plan and
+  Stripe IDs, under row-level security), `checkout_sessions` (session ID
+  to company, recorded when the server creates the session) and
+  `stripe_events` (event IDs already processed).
+- A `CompanyUsage` Durable Object named `org:<orgId>` counts the month's
+  usage and keeps a copy of the plan. It handles one request at a time, so
+  many calls at once can't go past a limit.
+- The webhook has no signed-in user, so it finds the company through two
+  narrow `SECURITY DEFINER` lookups (by session ID or subscription ID) and
+  then changes the plan through `forTenant` as a service identity.
+
+### The check on every call
+
+One gate in `fetch()`, before the MCP handler, charges each `tools/call`
+against the company's plan. A new tool is covered without extra code, and
+a call from a widget goes through the same gate. At the limit, the tool
+doesn't run: the server returns a tool error saying which limit, when it
+resets and the `/billing` link for an admin. The per-user rate limit stays
+as it is.
+
+### Payment outside the chat
+
+- `/billing`: a signed-in page listing your companies, plans and usage, with
+  Upgrade buttons for admins. The server creates the Stripe Checkout
+  session for that company and redirects to Stripe.
+- `upgrade_plan` (admin only) returns a Checkout URL to open in the browser.
+  The stateless server can't push an elicitation (see step 16's
+  `src/confirmations.ts`), so the URL in the result is the URL-mode step, and
+  `/billing` is the fallback.
+- `get_my_plan` and a `plan-usage` widget show plan and usage. The widget's
+  button only opens `/billing`.
+- A call that would use 20% or more of a monthly limit asks first, with
+  step 16's sealed confirmation.
+- The `/stripe/webhook` route verifies Stripe's signature, processes each
+  event once, ignores events older than the last change applied, and never
+  trusts metadata.
+
+Queued imports, report runs and event deliveries re-check the company's
+plan at run time and stop if it was canceled in the meantime.
+
+## Stripe (build prompt 3)
+
+- Test mode only. `npm run stripe:setup` created the Stockroom Pro ($29)
+  and Team ($99) monthly prices (found by lookup key, so no price ID is in
+  the code) and the staging webhook endpoint for
+  `checkout.session.completed`, `customer.subscription.updated` and
+  `customer.subscription.deleted`. The script refuses a live key.
+- `db/migrations/0018_billing.sql`: plans, `company_plans`,
+  `checkout_sessions` and `stripe_events`, with row-level security on the
+  company tables. The webhook finds a company through `stripe_routes`,
+  which `app_user` can only reach through two `SECURITY DEFINER` functions:
+  one records a route for the current tenant, the other returns the
+  company for one Stripe ID. So the lookup doesn't depend on the owner role
+  bypassing row-level security.
+- Checkout (`/billing`, signed in with the browser session): only an admin
+  of the company, checked live in D1. The server creates the company's own
+  Stripe customer, creates the session, and records the session against
+  the company before the browser goes to Stripe.
+- Webhook (`/stripe/webhook`): checks Stripe's signature, finds the company
+  only from the recorded session or customer (a session recorded for one
+  company can't change another's plan, whatever its metadata says), takes
+  the plan from the recorded session rather than the event, stores each
+  event ID once, ignores events older than the last change applied, and
+  writes an audit row as `service:stripe-webhook`.
+- Port 5432 to Neon was blocked from this machine while building this, so
+  CI now runs `npm run migrate` before the tests.

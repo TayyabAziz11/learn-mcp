@@ -45,6 +45,16 @@ CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE=postgresql:/
 # BETTER_AUTH_SECRET. When deployed, set with `npx cf workers secrets update
 # CONFIRMATION_SEAL_KEY`, never committed.
 CONFIRMATION_SEAL_KEY=replace-with-a-long-random-string-at-least-32-bytes
+# Step 20: Stripe in TEST MODE only (src/billing/stripe.ts is the only
+# module that reads these). STRIPE_SECRET_KEY is the sk_test_... key from
+# Stripe's dashboard > Developers > API keys; scripts/stripe-setup.ts also
+# uses it to create the products and prices. Locally, STRIPE_WEBHOOK_SECRET
+# can be any long random string starting with whsec_: the tests sign their
+# own test events with it. The deployed Workers use the real signing secret
+# of their Stripe webhook endpoint, set with `npx cf workers secrets update
+# STRIPE_WEBHOOK_SECRET --mode staging|production`, never committed.
+STRIPE_SECRET_KEY=sk_test_replace-me
+STRIPE_WEBHOOK_SECRET=whsec_replace-with-a-long-random-string
 # For scripts/eval-tools.ts only (prompt 4, `npm run evals`), which calls
 # the Claude API directly from your machine to score evals/prompts.json —
 # the deployed Worker never reads this var. Create a key at

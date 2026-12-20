@@ -14,8 +14,9 @@ import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 // Each mode gets its own KV namespace, D1 database, Neon branch (through its
 // own Hyperdrive config), queues and Workflow, so no tenant data or settings
 // cross between environments. Secrets (BETTER_AUTH_SECRET,
-// CONFIRMATION_SEAL_KEY) never appear here: `cf workers secrets update
-// <NAME> --mode staging|production`, run by hand.
+// CONFIRMATION_SEAL_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET) never
+// appear here: `cf workers secrets update <NAME> --mode staging|production`,
+// run by hand.
 
 const LOCAL_HYPERDRIVE_VAR = "CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE";
 
@@ -137,6 +138,9 @@ export default defineConfig((ctx) => {
         // `cf workers secrets update <NAME> --mode ...` when deployed.
         BETTER_AUTH_SECRET: bindings.secret(),
         CONFIRMATION_SEAL_KEY: bindings.secret(),
+        // Stripe test-mode keys (step 20). Read only by src/billing/stripe.ts.
+        STRIPE_SECRET_KEY: bindings.secret(),
+        STRIPE_WEBHOOK_SECRET: bindings.secret(),
         BETTER_AUTH_URL: bindings.text(r.authUrl),
         // Set to "test" only by vitest.config.ts, to select the
         // deterministic test embedder (src/embeddings.ts).

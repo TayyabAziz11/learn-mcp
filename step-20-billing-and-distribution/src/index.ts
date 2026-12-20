@@ -33,6 +33,8 @@ const needsRead = requireScopes(SCOPE_READ);
 const needsWrite = requireScopes(SCOPE_WRITE);
 const needsAdmin = requireScopes(SCOPE_ADMIN);
 import { acceptInvitationPage, consentPage, signInPage } from "./pages";
+import { billingCheckout, billingPage, billingPortal } from "./billing/routes";
+import { handleStripeWebhook } from "./billing/webhook";
 import {
   getCaller,
   runWithTenant,
@@ -2152,6 +2154,21 @@ const worker: ExportedHandler<Env> = {
     }
     if (url.pathname === "/accept-invitation") {
       return acceptInvitationPage(url);
+    }
+    // Step 20: billing, outside the chat (src/billing/). These must come
+    // before the Better Auth catch-all below, which would otherwise answer
+    // them with a 404.
+    if (url.pathname === "/stripe/webhook") {
+      return handleStripeWebhook(request, env);
+    }
+    if (url.pathname === "/billing") {
+      return billingPage(request, env, url);
+    }
+    if (url.pathname === "/billing/checkout") {
+      return billingCheckout(request, env);
+    }
+    if (url.pathname === "/billing/portal") {
+      return billingPortal(request, env);
     }
     if (url.pathname !== "/mcp") {
       return auth.handler(request);

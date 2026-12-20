@@ -71,6 +71,46 @@ function connectionStringFor(ctx: Pick<TenantContext, "env" | "tier" | "database
 }
 
 /**
+ * The one path to the billing tables (db/migrations/0018_billing.sql).
+ * Billing is control-plane data, like the tenants table, so it always lives
+ * in the shared database, whatever the company's tier: the Stripe webhook
+ * has to know where to look before it knows the company. Row-level
+ * security still applies: app.tenant_id is set to `ctx.orgId` for the
+ * transaction, exactly as forTenant does.
+ */
+export async function forBilling<T>(
+  ctx: Pick<TenantContext, "env" | "orgId">,
+  fn: (client: Client) => Promise<T>,
+): Promise<T> {
+  return withTenantConnection(ctx.env.HYPERDRIVE.connectionString, ctx.orgId, fn);
+}
+
+/**
+ * The Stripe webhook's narrow lookup: which company does this Checkout
+ * session or Stripe customer belong to? Like resolveTenantTier above, it
+ * runs before any tenant is known, so it can't set app.tenant_id. It calls
+ * the billing_org_for function (0018_billing.sql), which returns one
+ * company ID for one Stripe ID this server recorded, or null. Never reads
+ * metadata or anything else Stripe or a client sent.
+ */
+export async function lookupBillingOrg(
+  env: Env,
+  kind: "checkout_session" | "customer",
+  stripeId: string,
+): Promise<string | null> {
+  const client = await openDbClient(env.HYPERDRIVE.connectionString);
+  try {
+    const { rows } = await client.query<{ org_id: string | null }>(
+      "SELECT billing_org_for($1, $2) AS org_id",
+      [kind, stripeId],
+    );
+    return rows[0]?.org_id ?? null;
+  } finally {
+    await client.end();
+  }
+}
+
+/**
  * The one path every tool uses to touch a business table: resolves the
  * right database for this tenant context's tier, opens a connection,
  * sets app.tenant_id for row-level security, runs `fn`, and commits or

@@ -11,7 +11,7 @@
 // OAuth flow. Neither page ever touches tokens directly.
 import { googleSignInEnabled } from "./auth";
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value.replace(
     /[&<>"']/g,
     (ch) =>
@@ -30,7 +30,7 @@ function jsonForScript(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 
-function page(title: string, body: string): Response {
+export function page(title: string, body: string): Response {
   return new Response(
     `<!doctype html>
 <html lang="en">
