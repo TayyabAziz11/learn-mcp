@@ -59,7 +59,8 @@ other company that asks.
 ### 4. Durable Object names are only built with `tenantObjectName()` /
 `tenantCompanyObjectName()`
 
-Every `.getByName(...)` call on `USER_STATE` or `COMPANY_EVENTS` uses a
+Every `.getByName(...)` call on `UserState`, `CompanyEvents` or
+`CompanyUsage` (step 20) uses a
 name built by one of these two helpers (`src/tenant.ts`) from the verified
 caller's own `orgId`/`userId` — never from a tool's input arguments, and
 never hand-assembled.
@@ -107,10 +108,15 @@ architecture check catching it.
   reads `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` or calls Stripe;
   `webhook.ts` is the only code that changes a company's plan, and only from
   a signed Stripe event; `checkout.ts` and `routes.ts` start checkouts for a
-  company's admin, outside the chat. `src/billing-queries.ts` is billing's
-  data layer, used only inside `forBilling`.
-- **`src/user-state.ts`, `src/company-events.ts`** — the two Durable Object
-  classes, named only via rule 4's helpers.
+  company's admin, outside the chat. `usage.ts` is the only module that
+  reaches the `CompanyUsage` object or charges a company's usage: its gate
+  runs once in `index.ts`'s `fetch` before the MCP handler, so no tool
+  charges itself, and `meters.ts` says what each tool call costs.
+  `src/billing-queries.ts` is billing's data layer, used only inside
+  `forBilling`.
+- **`src/user-state.ts`, `src/company-events.ts`, `src/company-usage.ts`** —
+  the three Durable Object classes, named only via rule 4's helpers.
+  `CompanyUsage` holds a copy of the plan; Neon stays its source of truth.
 - **`src/sales-report-workflow.ts`** — the one Workflow class.
 - **`widgets/`** — the React widget sources; built by
   `scripts/build-widgets.ts` into `src/widgets.generated.ts`. Widgets never
