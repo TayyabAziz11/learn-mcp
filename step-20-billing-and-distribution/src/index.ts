@@ -1092,7 +1092,9 @@ function createServer(): McpServer {
       annotations: {
         title: "Update company settings",
         readOnlyHint: false,
-        destructiveHint: false,
+        // It overwrites the current values, which OpenAI's plugin
+        // guidelines (6.3) count as destructive.
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },
@@ -1156,7 +1158,8 @@ function createServer(): McpServer {
       annotations: {
         title: "Update the company playbook",
         readOnlyHint: false,
-        destructiveHint: false,
+        // It replaces the whole playbook, an overwrite (OpenAI 6.3).
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },
@@ -2212,9 +2215,12 @@ function createServer(): McpServer {
       annotations: {
         title: "Subscribe to order and sales events",
         readOnlyHint: false,
-        destructiveHint: false,
+        // It replaces any existing subscription (an overwrite), and it sends
+        // events to a webhook URL the user chooses, an arbitrary destination
+        // (OpenAI plugin guidelines 6.3).
+        destructiveHint: true,
         idempotentHint: true,
-        openWorldHint: false,
+        openWorldHint: true,
       },
       scopeChallenge: needsWrite,
     },

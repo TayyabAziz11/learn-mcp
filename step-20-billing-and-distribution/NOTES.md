@@ -199,3 +199,24 @@ the real signature check, and nothing calls Stripe.
 - **Cancellation:** an import batch queued before the company canceled is
   refused at the consumer's check, and a report waiting for approval is
   refused at the publish step, each with "canceled its plan" recorded.
+
+## Directory submissions (build prompt 6)
+
+`DISTRIBUTION.md` holds both directories' checklists (marked done, done with
+a caveat, or missing), the listing copy, privacy policy and terms drafts,
+the reviewer account plan with 5 positive and 3 negative test cases, the
+screenshot plan, and what's still missing. Nothing was submitted.
+
+Changed to meet the checklists:
+- Three tool annotations, under OpenAI's rule that an overwrite is
+  destructive and a user-chosen destination is open-world:
+  `update_company_settings` and `update_company_playbook` are now
+  destructive, and `subscribe_to_events` is destructive and open-world.
+- Widgets have a transparent page background and a `color-scheme` meta
+  tag (Claude's checklist).
+
+The ChatGPT listing setting is planned, not built (DISTRIBUTION.md,
+section 6). OpenAI's section 5.1 forbids showing plans, promoting upgrades
+or linking to checkout, so a `chatgpt-directory` profile, chosen from the
+token's OAuth client, keeps every limit but drops `upgrade_plan`, the
+`/billing` link and the widget's button.

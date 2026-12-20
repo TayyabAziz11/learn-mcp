@@ -33,11 +33,17 @@
   box-sizing: border-box;
 }
 
+/* Transparent, so the widget sits on the host's own background, as Claude's
+   directory checklist asks. Controls keep var(--bg) below. */
+html,
+body {
+  background: transparent;
+}
+
 body {
   margin: 0;
   font: 14px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif;
   color: var(--fg);
-  background: var(--bg);
 }
 
 #root {
