@@ -3,5 +3,20 @@
     "passRate": 0.9,
     "source": "Step 18's staging pass (step-18-deploy-and-test/evals/results.md): claude.ai 30/30, ChatGPT 30/30. A release whose recorded pass falls below this rate in any client is blocked."
   },
-  "passes": []
+  "passes": [
+    {
+      "date": "2026-12-21",
+      "commit": "4637a7b",
+      "environment": "staging",
+      "clients": {
+        "claude.ai": { "passed": 27, "total": 30 },
+        "chatgpt": { "passed": 30, "total": 30 }
+      },
+      "dashboard": {
+        "claude.ai": { "passed": 18, "total": 20 },
+        "chatgpt": { "passed": 18, "total": 20 }
+      },
+      "notes": "Run against learn-mcp-step-20-staging (server code as at c6d10e2; 4637a7b only reworded evals/dashboard-prompts.json to start each prompt with 'In Stockroom,'). ChatGPT on 2026-12-20 (Plugins, Stockroom Step 20 Staging, chosen with @ in each chat), claude.ai on 2026-12-20 and 2026-12-21 (custom connector). Dashboard prompts each in a fresh chat; 13 and 17-19 used real staging ids. Dashboard misses in both clients: 3 and 4 (the widgets rendered, but the monthly reviews came back as long multi-part reports, not 2-4 sentences). Regression in one chat per client (ChatGPT needed three, as its context filled), with the currency reset to USD by script before the run, not by a chat message. ChatGPT regression: no misses. claude.ai regression: this is run 3, 27/30. Run 2 (same commit, 26/30) is not counted: I had left the currency as EUR, so prompt 14 had nothing to change. Run 3 misses: 21 (no submit_draft, it remembered prompt 20 discarded the draft), 22 (no bulk_import_orders, it asked about the 2026 date and the empty phone first) and 26 (no approve_report, it reused prompt 25's invalid-ID answer). Both claude.ai runs paused at the Free plan's message limit and resumed in the same chat. Dashboard 20 passes by its rule, but the multi-year confirmation can't be answered from a chat; see NOTES.md, 'Known limitation: a multi-year report can't be confirmed from a chat'."
+    }
+  ]
 }

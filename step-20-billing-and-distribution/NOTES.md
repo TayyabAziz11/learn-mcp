@@ -238,3 +238,23 @@ The two regression fails in that first run came from the order of the
 prompts, not the tools. Prompt 21 ("place the draft") follows prompt 20,
 which had just discarded the draft. Prompt 26 (approve `2222…`) follows
 prompt 25, which had shown `2222…` isn't a valid UUID.
+
+### Known limitation: a multi-year report can't be confirmed from a chat
+
+Found in the ChatGPT run of `4637a7b`, dashboard prompt 20 ("make a sales
+report covering 2025 and 2026"). `generate_sales_report` started the run,
+and the Workflow waited for the multi-year confirmation, as designed. The
+only way to answer that wait is `tasks/update` from the Tasks extension
+(`handleTasksUpdate` in `src/tasks.ts`), and neither claude.ai nor ChatGPT
+uses Tasks. When I confirmed, ChatGPT called `generate_sales_report` again
+with `confirm: "CONFIRM"`. That passed step 20's billing confirmation, but
+it started a second run, also waiting. So in a client without Tasks a
+multi-year report waits until it times out.
+
+This dates from step 14, not step 20. The prompt still passes by its rule
+(the right tool, and the progress widget shows the wait). It is logged here
+instead of fixed during the eval pass, because a change in `src/` would mean
+re-running all four sets. The fix for a later change: give clients without
+Tasks a way to answer the wait, for example a `confirm_report` tool (or a
+`reportId` input on `generate_sales_report`) that checks the same company
+and starting user as `handleTasksUpdate` and sends the same Workflow event.
