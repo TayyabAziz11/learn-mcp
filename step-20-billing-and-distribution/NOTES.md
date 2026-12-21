@@ -1,6 +1,8 @@
 # Step 20 notes
 
 Live `/mcp` URL: https://learn-mcp-step-20.tayyabaziz-35ok.workers.dev/mcp
+Route: FDE Hackathon (working through the bootcamp on my own for the past two weeks, learning each step properly as I build it)
+Hours: in class 0 · at home 15 · total 15   (all build sessions on my own, no classes)
 
 ## Setup
 
