@@ -57,6 +57,15 @@ export async function createSubscriptionCheckout(
   return { id: session.id, url: session.url };
 }
 
+/** Whether the customer already has a subscription that is still billing
+ * (active, trialing, or with a payment being retried). Asked of Stripe, not
+ * of Neon: Neon learns about a payment only when its webhook arrives, so
+ * just after a checkout, or while webhooks fail, it still says Free. */
+export async function hasLiveSubscription(env: Env, customerId: string): Promise<boolean> {
+  const subscriptions = await stripeFor(env).subscriptions.list({ customer: customerId, status: "all", limit: 20 });
+  return subscriptions.data.some((s) => ["active", "trialing", "past_due", "unpaid"].includes(s.status));
+}
+
 /** A Stripe customer portal session, where an admin can change card
  * details or cancel. The portal's settings are saved once in Stripe's
  * dashboard (test mode: Settings > Billing > Customer portal). */

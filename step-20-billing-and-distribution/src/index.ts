@@ -2168,18 +2168,18 @@ function createServer(): McpServer {
           isError: true,
         };
       }
-      const current = (await planAndUsage(caller)).plan;
       // A second Checkout would start a second subscription, so a company
       // that already pays changes its plan in Stripe's portal instead.
-      const paying = current.planId !== "free" && current.status !== "canceled";
-      const started = paying
-        ? await startPortal(caller.env, { orgId: caller.orgId, userId: caller.userId })
-        : await startCheckout(caller.env, { orgId: caller.orgId, userId: caller.userId, planId: plan });
+      // startCheckout decides that, from Neon and from Stripe itself.
+      const ids = { orgId: caller.orgId, userId: caller.userId };
+      let started = await startCheckout(caller.env, { ...ids, planId: plan });
+      const paying = !started.ok && started.alreadyPaying === true;
+      if (paying) started = await startPortal(caller.env, ids);
       if (!started.ok) {
         return { content: [{ type: "text", text: `400: ${started.reason}` }], isError: true };
       }
       const text = paying
-        ? `Your company already pays for ${current.name}. Open Stripe's billing portal in your browser to switch to ${plan === "pro" ? "Pro" : "Team"}: ${started.url}`
+        ? `Your company already has a paid subscription. Open Stripe's billing portal in your browser to switch to ${plan === "pro" ? "Pro" : "Team"}: ${started.url}`
         : `Open this Stripe Checkout page in your browser to pay for ${plan === "pro" ? "Pro ($29 a month)" : "Team ($99 a month)"}: ${started.url}`;
       return {
         content: [

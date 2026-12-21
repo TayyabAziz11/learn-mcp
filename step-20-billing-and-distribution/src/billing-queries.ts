@@ -89,6 +89,18 @@ export async function canceledAt(client: Client, orgId: string): Promise<Date | 
   return rows[0]?.last_event_at ?? null;
 }
 
+/** The Stripe subscription the company's plan comes from, or null if none
+ * is recorded yet. A customer can end up with more than one subscription
+ * (a second checkout, or one made in Stripe's dashboard), and only events
+ * about this one may change the plan. */
+export async function trackedSubscriptionId(client: Client, orgId: string): Promise<string | null> {
+  const { rows } = await client.query<{ stripe_subscription_id: string | null }>(
+    "SELECT stripe_subscription_id FROM company_plans WHERE org_id = $1",
+    [orgId],
+  );
+  return rows[0]?.stripe_subscription_id ?? null;
+}
+
 /** Stores the company's Stripe customer, only if it has none yet, and
  * returns whichever customer the company ends up with. Two admins clicking
  * Upgrade at once can each create a Stripe customer; only the first one

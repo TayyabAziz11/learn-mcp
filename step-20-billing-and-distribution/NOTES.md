@@ -310,17 +310,27 @@ What went wrong, and what I learned:
 - **The webhook signing secret was pasted into a chat.** It has to be
   rolled again and updated on production.
 
-Bugs found, not fixed yet (each is a change in `src/`, so it needs new
-evals before production):
-1. `customer.subscription.deleted` moves the company to Free even if
-   another of its subscriptions is still active
-   (`src/billing/webhook.ts`, the `deleted` branch). It should only drop
-   the plan when the deleted subscription is the one recorded in
-   `company_plans`. Until then, the extra test subscriptions stay
-   uncancelled.
-2. `/billing` and `upgrade_plan` start a new Checkout even when the company
-   already has an active paid subscription. They should check Stripe first
-   and send the admin to the billing portal instead.
+Bugs found, and fixed afterwards on 2026-12-21 (not yet deployed: a change
+in `src/` needs a new eval pass before CI deploys it):
+1. `customer.subscription.deleted` moved the company to Free even if
+   another of its subscriptions was still active. Now a subscription event
+   changes the plan only if it's about the subscription the plan comes from
+   (`company_plans.stripe_subscription_id`, read by `trackedSubscriptionId`
+   in the webhook's transaction). An event about any other subscription is
+   recorded in the audit log as not applied. Test: "keeps a paying
+   company's plan when another of its subscriptions is canceled".
+2. `/billing` started a new Checkout for a company that already paid, and
+   `upgrade_plan` did too while Neon still said Free. Now `startCheckout`
+   refuses a company that pays, checking Neon and then Stripe itself
+   (`hasLiveSubscription` in `src/billing/stripe.ts`), which knows about a
+   payment before its webhook reaches Neon. Both `/billing` and
+   `upgrade_plan` then send the admin to Stripe's billing portal, and the
+   page shows no Upgrade buttons for a company that pays. Test: "gets no
+   second checkout: it is sent to the billing portal instead". The Stripe
+   half isn't covered by a test, because the tests never call Stripe.
+
+The three extra Pro test subscriptions can now be canceled without
+dropping the company to Free, once this change is deployed.
 
 ## Practice
 

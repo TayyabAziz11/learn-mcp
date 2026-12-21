@@ -43,7 +43,7 @@ One line per Submission checklist item, in the README's order:
 
 Then any other lead:
 
-- [ ] **Two billing bugs found in the production test, not fixed.** `NOTES.md`, "Bugs found, not fixed yet": a cancellation drops the plan to Free while another subscription is active, and a company that already pays can start a second checkout. They're recorded honestly; a grader may still count them against the billing tests item.
+- [x] **Two billing bugs found in the production test.** Fixed after this check, with a test for each (`src/billing.test.ts`, 14 of 14 passing). See `NOTES.md`, "Bugs found, and fixed afterwards". Not deployed until a new eval pass.
 - [ ] **The production webhook secret was exposed in a chat.** Not in the repo, but roll it and set it on production (`npx cf workers secrets update STRIPE_WEBHOOK_SECRET --mode production`).
 
 ## 3. Not checked

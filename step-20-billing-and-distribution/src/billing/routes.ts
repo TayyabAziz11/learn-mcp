@@ -70,17 +70,19 @@ function signInForm(): string {
   </script>`;
 }
 
-function planButtons(orgId: string, currentPlanId: string, hasCustomer: boolean): string {
+function planButtons(orgId: string, paying: boolean, hasCustomer: boolean): string {
   const id = escapeHtml(orgId);
+  // A company that already pays gets no Upgrade buttons: a second checkout
+  // would start a second subscription. It changes plan in the portal.
   const upgrade = (planId: PaidPlanId, label: string) =>
-    currentPlanId === planId
+    paying
       ? ""
       : `<form method="post" action="/billing/checkout" style="display:inline">
            <input type="hidden" name="org" value="${id}"><input type="hidden" name="plan" value="${planId}">
            <button type="submit">${label}</button></form>`;
   const manage = hasCustomer
     ? `<form method="post" action="/billing/portal" style="display:inline">
-         <input type="hidden" name="org" value="${id}"><button type="submit">Manage or cancel</button></form>`
+         <input type="hidden" name="org" value="${id}"><button type="submit">${paying ? "Change or cancel plan" : "Manage billing"}</button></form>`
     : "";
   return `<div class="row">${upgrade("pro", "Upgrade to Pro ($29/month)")}${upgrade("team", "Upgrade to Team ($99/month)")}${manage}</div>`;
 }
@@ -117,7 +119,7 @@ export async function billingPage(request: Request, env: Env, url: URL): Promise
     ${plan.limits.monthlyAiCalls.toLocaleString("en-US")} AI searches,
     ${plan.limits.monthlyReports.toLocaleString("en-US")} sales reports,
     ${plan.limits.monthlyImportRows.toLocaleString("en-US")} imported rows; ${plan.limits.maxMembers} members.
-    ${isAdmin ? planButtons(membership.organizationId, plan.planId, plan.stripeCustomerId !== null) : "<p>Ask an admin of this company to change its plan.</p>"}
+    ${isAdmin ? planButtons(membership.organizationId, plan.planId !== "free" && plan.status !== "canceled", plan.stripeCustomerId !== null) : "<p>Ask an admin of this company to change its plan.</p>"}
   </div>`);
   }
 
@@ -146,7 +148,14 @@ export async function billingCheckout(request: Request, env: Env): Promise<Respo
   if (plan !== "pro" && plan !== "team") return billingRedirect(env, "Pick the Pro or Team plan.");
   try {
     const result = await startCheckout(env, { orgId: org, userId, planId: plan });
-    return result.ok ? redirect(result.url) : billingRedirect(env, result.reason);
+    if (result.ok) return redirect(result.url);
+    // Already paying (the page may be stale, or Neon hasn't heard from
+    // Stripe yet): send the admin to the portal instead of a new checkout.
+    if (result.alreadyPaying) {
+      const portal = await startPortal(env, { orgId: org, userId });
+      if (portal.ok) return redirect(portal.url);
+    }
+    return billingRedirect(env, result.reason);
   } catch (err) {
     console.error("Checkout could not start:", err);
     return billingRedirect(env, "Checkout couldn't start. Nothing was charged. Try again in a minute.");

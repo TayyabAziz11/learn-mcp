@@ -5,6 +5,8 @@
 //     whatever its metadata says;
 //   - the same event twice changes the plan once, and an older event can't
 //     undo a newer one;
+//   - canceling a stray second subscription doesn't drop a company that
+//     still pays, and a company that pays gets no second checkout;
 //   - calls arriving together can't go past a monthly limit;
 //   - a cancellation stops queued work at its next run-time check.
 //
@@ -26,6 +28,7 @@ import worker from "./index";
 import { withTenantConnection } from "./db";
 import { getCompanyPlan, recordCheckoutSession, setStripeCustomer, type CompanyPlan } from "./billing-queries";
 import { getImportStatus, type ImportBatchMessage } from "./import";
+import { startCheckout } from "./billing/checkout";
 import { createAuthorizedUser, createAuthorizedUserInOrg, setTestPlan } from "./test-auth-helpers";
 
 const host = new URL(env.BETTER_AUTH_URL).host;
@@ -110,6 +113,16 @@ function subscriptionUpdated(customerId: string, lookupKey: string, created: num
     },
     created,
   );
+}
+
+function subscriptionDeleted(customerId: string, subscriptionId: string) {
+  return stripeEvent("customer.subscription.deleted", {
+    id: subscriptionId,
+    object: "subscription",
+    customer: customerId,
+    status: "canceled",
+    items: { object: "list", data: [{ id: "si_test", price: { id: "price_test", lookup_key: "stockroom_pro_monthly" } }] },
+  });
 }
 
 async function planOf(orgId: string): Promise<CompanyPlan> {
@@ -241,6 +254,44 @@ describe("the Stripe webhook", () => {
 
     const status = await exports.CompanyUsage.getByName(`org:${a.orgId}`).status();
     expect(status.plan?.planId).toBe("team");
+  });
+
+  it("keeps a paying company's plan when another of its subscriptions is canceled", async () => {
+    const a = await createAuthorizedUser(`billing-stray-${crypto.randomUUID()}@karachifoods.test`);
+    await setTestPlan(a.orgId, "free");
+    const { customerId, sessionId } = await recordCheckout(a.orgId, a.userId, "pro");
+    const completed = checkoutCompleted(sessionId, customerId);
+    const paidSubscription = completed.data.object.subscription as string;
+    await sendStripeEvent(completed);
+
+    // A second subscription for the same customer (a stray second checkout)
+    // is canceled: the company still pays through the first one.
+    const stray = await sendStripeEvent(subscriptionDeleted(customerId, `sub_test_stray_${crypto.randomUUID().slice(0, 8)}`));
+    expect(stray.status).toBe(200);
+    expect(stray.body.applied).toBe(false);
+    expect(await planOf(a.orgId)).toMatchObject({ planId: "pro", status: "active" });
+
+    // Canceling the subscription the plan comes from does move it to Free.
+    const real = await sendStripeEvent(subscriptionDeleted(customerId, paidSubscription));
+    expect(real.body.applied).toBe(true);
+    expect(await planOf(a.orgId)).toMatchObject({ planId: "free", status: "canceled" });
+  });
+});
+
+describe("a company that already pays", () => {
+  it("gets no second checkout: it is sent to the billing portal instead", async () => {
+    const admin = await createAuthorizedUser(`billing-twice-${crypto.randomUUID()}@karachifoods.test`);
+    await setTestPlan(admin.orgId, "pro");
+
+    // Refused before anything reaches Stripe, whichever plan is asked for.
+    for (const planId of ["team", "pro"] as const) {
+      const result = await startCheckout(env, { orgId: admin.orgId, userId: admin.userId, planId });
+      expect(result).toMatchObject({ ok: false, alreadyPaying: true });
+    }
+    const sessions = await withTenantConnection(env.DATABASE_URL, admin.orgId, (client) =>
+      client.query("SELECT 1 FROM checkout_sessions WHERE org_id = $1", [admin.orgId]),
+    );
+    expect(sessions.rows).toHaveLength(0);
   });
 });
 

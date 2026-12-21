@@ -8,6 +8,8 @@
 //   client_reference_id or anything else in the event a sender could set.
 // - It processes each event once (stripe_events) and ignores an event older
 //   than the last change it applied (company_plans.last_event_at).
+// - A subscription event changes the plan only if it's about the
+//   subscription the plan comes from (company_plans.stripe_subscription_id).
 // - It runs with no person behind it, as service:stripe-webhook, and every
 //   change is written to the audit log.
 import type Stripe from "stripe";
@@ -18,6 +20,7 @@ import {
   markCheckoutCompleted,
   planIdForLookupKey,
   recordBillingAudit,
+  trackedSubscriptionId,
   type PlanId,
   type PlanStatus,
 } from "../billing-queries";
@@ -95,6 +98,16 @@ export async function handleStripeWebhook(request: Request, env: Env): Promise<R
   const applied = await forBilling({ env, orgId: change.orgId }, async (client) => {
     const firstTime = await claimStripeEvent(client, event.id, event.type);
     if (!firstTime) return false;
+    if (!change.checkoutSessionId) {
+      // A subscription event changes the plan only if it's about the
+      // subscription the plan comes from. Otherwise canceling a second,
+      // stray subscription would drop a company that still pays to Free.
+      const tracked = await trackedSubscriptionId(client, change.orgId);
+      if (tracked && tracked !== change.subscriptionId) {
+        await recordBillingAudit(client, change.orgId, event.type, false);
+        return false;
+      }
+    }
     let planId = change.planId;
     if (change.checkoutSessionId) {
       // The plan the admin chose when this server created the session,

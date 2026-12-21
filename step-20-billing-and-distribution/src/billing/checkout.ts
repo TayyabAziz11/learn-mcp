@@ -4,13 +4,18 @@
 // module re-checks that they are an admin of the company right now.
 import { getCompanyPlan, listPlans, recordCheckoutSession, setStripeCustomer, type PlanId } from "../billing-queries";
 import { forBilling } from "../tenant-router";
-import { createCompanyCustomer, createPortalSession, createSubscriptionCheckout } from "./stripe";
+import { createCompanyCustomer, createPortalSession, createSubscriptionCheckout, hasLiveSubscription } from "./stripe";
 
 export type PaidPlanId = Exclude<PlanId, "free">;
 
 export type CheckoutResult =
   | { ok: true; url: string }
-  | { ok: false; reason: string };
+  // alreadyPaying: the company has a subscription, so the caller should
+  // send the admin to Stripe's billing portal instead of a new checkout.
+  | { ok: false; reason: string; alreadyPaying?: true };
+
+const ALREADY_PAYING =
+  "This company already has a paid subscription, so a new checkout would charge it twice. Change or cancel the plan in Stripe's billing portal. If you just paid, the new plan shows here within a few seconds.";
 
 /** The page users come back to from Stripe, and the link limit messages
  * point to. Built from BETTER_AUTH_URL, the Worker's own public URL. */
@@ -32,9 +37,10 @@ export async function isCompanyAdmin(env: Env, userId: string, orgId: string): P
  * Creates a Stripe Checkout session for `planId`, for the company `orgId`,
  * started by `userId`. Order matters:
  * 1. refuse anyone who isn't an admin of that company now;
- * 2. make sure the company has its own Stripe customer, recorded against it;
- * 3. create the session for that customer;
- * 4. record the session ID against the company before returning its URL,
+ * 2. refuse a company that already pays (in Neon or in Stripe);
+ * 3. make sure the company has its own Stripe customer, recorded against it;
+ * 4. create the session for that customer;
+ * 5. record the session ID against the company before returning its URL,
  *    so the webhook can only ever credit this company for it.
  */
 export async function startCheckout(
@@ -52,10 +58,17 @@ export async function startCheckout(
   if (!wanted?.stripeLookupKey) {
     return { ok: false, reason: `There is no paid plan called "${args.planId}".` };
   }
-  if (current.planId === args.planId && current.status !== "canceled") {
-    return { ok: false, reason: `This company is already on the ${current.name} plan.` };
+  // A company that pays changes its plan in the portal, never through a
+  // second checkout, which would start a second subscription. Checked here
+  // from Neon, then from Stripe itself, which knows about a payment before
+  // its webhook reaches Neon.
+  if (current.planId !== "free" && current.status !== "canceled") {
+    return { ok: false, reason: ALREADY_PAYING, alreadyPaying: true };
   }
   let customerId = current.stripeCustomerId;
+  if (customerId && (await hasLiveSubscription(env, customerId))) {
+    return { ok: false, reason: ALREADY_PAYING, alreadyPaying: true };
+  }
   if (!customerId) {
     const created = await createCompanyCustomer(env, args.orgId);
     customerId = await forBilling(ctx, (client) => setStripeCustomer(client, args.orgId, created));
