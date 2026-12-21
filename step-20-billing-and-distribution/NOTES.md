@@ -1,6 +1,6 @@
 # Step 20 notes
 
-Live `/mcp` URL: _not deployed yet_
+Live `/mcp` URL: https://learn-mcp-step-20.tayyabaziz-35ok.workers.dev/mcp
 
 ## Setup
 
@@ -258,3 +258,55 @@ re-running all four sets. The fix for a later change: give clients without
 Tasks a way to answer the wait, for example a `confirm_report` tool (or a
 `reportId` input on `generate_sales_report`) that checks the same company
 and starting user as `handleTasksUpdate` and sends the same Workflow event.
+
+## Production walkthrough (build prompt 7)
+
+On 2026-12-21, on production (`learn-mcp-step-20`), with a real test-mode
+purchase in the Stripe sandbox. Screenshots are in `screenshots/`;
+`claude.png` and `chatgpt.png` are the checklist shots.
+
+How it went in claude.ai (`claude-1` to `claude-8`):
+
+| Check | Result |
+| --- | --- |
+| `get_my_plan` on Free | Free, 0 of 1 sales reports |
+| A report that uses the whole month's limit | Asked to confirm (it's 100% of the limit), then ran |
+| A second report | Refused as a tool error: "Plan limit reached", the reset date, and the `/billing` link |
+| Upgrade | `upgrade_plan` returned a Stripe test Checkout link, opened outside the chat |
+| After paying with Stripe's test card | Pro, active, 1 of 20 reports |
+| The report that was refused | Ran, with no confirmation (1 report is 5% of Pro's limit) |
+
+In ChatGPT (`chatgpt-1`), with the production plugin connected (I checked
+both calls went to "Stockroom Step 20", not the staging plugin),
+`get_my_plan` showed the same company on Pro with 2 of 20 reports. I didn't
+repeat the limit and upgrade there, because the company was already on Pro.
+The first plan card stayed blank while the text answer was right; it drew
+the second time I asked.
+
+What went wrong, and what I learned:
+- **The upgrade didn't apply at first.** Production's
+  `STRIPE_WEBHOOK_SECRET` didn't match its Stripe endpoint, so every
+  webhook got a 400 ("Invalid Stripe signature") while staging returned 200
+  for the same events. Two of my secret updates had gone to the wrong
+  Cloudflare account, from a terminal still logged in to it. Checking the
+  Worker's version list after each `secrets update` would have shown that
+  no new version appeared. After the secret was rolled and set correctly,
+  resending the first `checkout.session.completed` gave a 200 and the plan
+  became Pro.
+- **Four Pro subscriptions now exist for one company.** While the plan
+  still showed Free, `/billing` kept offering the upgrade, and each attempt
+  created another Checkout and subscription. Production tracks one.
+- **The webhook signing secret was pasted into a chat.** It has to be
+  rolled again and updated on production.
+
+Bugs found, not fixed yet (each is a change in `src/`, so it needs new
+evals before production):
+1. `customer.subscription.deleted` moves the company to Free even if
+   another of its subscriptions is still active
+   (`src/billing/webhook.ts`, the `deleted` branch). It should only drop
+   the plan when the deleted subscription is the one recorded in
+   `company_plans`. Until then, the extra test subscriptions stay
+   uncancelled.
+2. `/billing` and `upgrade_plan` start a new Checkout even when the company
+   already has an active paid subscription. They should check Stripe first
+   and send the admin to the billing portal instead.
