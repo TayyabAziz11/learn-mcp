@@ -29,10 +29,10 @@ One line per Submission checklist item, in the README's order:
 - [x] **No secrets committed.** Evidence: see the secrets exceptions above. Only `.dev.vars.example` is tracked.
 - [x] **Deployed to your own account, and `/mcp` works.** Evidence: the live 401 with metadata above, and today's calls from claude.ai and ChatGPT.
 - [x] **Stripe in test mode, webhook verifies signatures.** Evidence: `src/billing/webhook.ts` line 4: "It trusts nothing until Stripe's signature over the raw body checks out". The production logs showed 400 "Invalid Stripe signature" with the wrong secret and 200 with the right one. `scripts/make-prod-secrets.mjs` refused any key not starting `sk_test_`.
-- [ ] **Billing tests pass.** See part 3.
+- [x] **Billing tests pass.** All 12 in `src/billing.test.ts` pass (part 3), including "refuses an upgrade from a member who isn't an admin", "changes only the company the session was recorded for, even when the metadata names another", "applies the same event once", "doesn't let an older event undo a newer one", "lets exactly the calls that fit through when twenty arrive at once" and both cancellation tests.
 - [x] **The upgrade goes through Checkout (or the link fallback), and a costly action asks first.** Evidence: `screenshots/claude-2-report-confirm.png` (confirmation before a report that uses the whole limit), `claude-5-upgrade-link.png` and `claude-6-stripe-checkout.png`.
 - [x] **DISTRIBUTION.md.** Present, with the checklists and submission materials (`NOTES.md`, "Directory submissions (build prompt 6)").
-- [ ] **Tenant isolation: plans and usage are per company.** The design names the usage object from the company ("`CompanyUsage` … named `org:<orgId>`"), and the webhook finds the company "only from what this server recorded itself" (`src/billing/webhook.ts`, lines 5 to 8). The proof is the billing and cross-tenant tests in part 3.
+- [x] **Tenant isolation: plans and usage are per company.** The cross-tenant suite (`src/tenant-isolation.test.ts`) and the billing tests pass. The design names the usage object from the company ("`CompanyUsage` … named `org:<orgId>`"), and the webhook finds the company "only from what this server recorded itself" (`src/billing/webhook.ts`, lines 5 to 8). The proof is the billing and cross-tenant tests in part 3.
 - [x] **Works in claude.ai.** Evidence: `claude.png`, and `screenshots/claude-1` to `claude-8`.
 - [x] **Works in ChatGPT.** Evidence: `chatgpt.png`. Both calls went to the production plugin ("/Stockroom Step 20/…/get_my_plan").
 - [x] **Screenshots of a limit being reached and of `get_my_plan` after an upgrade, in Claude and ChatGPT.** Claude: `claude-4-limit-reached.png`, `claude-7-pro-plan.png`. ChatGPT: `chatgpt-1-pro-plan.png`, and `chatgpt-2-limit-reached.png`, added after this check from a second test company on Free. The ChatGPT limit is a different company from the upgrade, and `NOTES.md` says so.
@@ -48,7 +48,7 @@ Then any other lead:
 
 ## 3. Not checked
 
-- **Typecheck, tests, architecture check.** Run directly because the checker's `--run` can't start `npm` on Windows. Typecheck: `npm run typecheck` exited 0. Tests and architecture check: TESTS_RESULT.
+- **Typecheck, tests, architecture check.** Run directly because the checker's `--run` can't start `npm` on Windows. Typecheck: `npm run typecheck` exited 0. Architecture check: `bash scripts/check-architecture.sh` exited 0 ("Architecture check passed"). Tests: `npx vitest run` exited 0, with "Test Files 18 passed (18)" and "Tests 131 passed | 1 skipped (132)", in 1,640 seconds against Neon. The skipped test is the enterprise-tier routing test in `src/company-tools.test.ts`. All 12 billing tests passed, as did the cross-tenant suite.
 - **Screenshots.** Read by Claude, not by code.
 - **Deployed secrets.** Not visible to any check.
 - **The form submission.** Not visible to any check.
