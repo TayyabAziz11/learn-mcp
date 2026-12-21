@@ -278,10 +278,19 @@ How it went in claude.ai (`claude-1` to `claude-8`):
 
 In ChatGPT (`chatgpt-1`), with the production plugin connected (I checked
 both calls went to "Stockroom Step 20", not the staging plugin),
-`get_my_plan` showed the same company on Pro with 2 of 20 reports. I didn't
-repeat the limit and upgrade there, because the company was already on Pro.
-The first plan card stayed blank while the text answer was right; it drew
-the second time I asked.
+`get_my_plan` showed the same company on Pro with 2 of 20 reports. The
+first plan card stayed blank while the text answer was right; it drew the
+second time I asked.
+
+That company was already on Pro, so for the limit in ChatGPT
+(`chatgpt-2-limit-reached.png`) I created a second test user, whose new
+company starts on Free, and connected it as another account on the same
+plugin. `get_my_plan` showed Free with 0 of 1 reports. The 2026 report
+asked to confirm, then ran. For a 2025 report ChatGPT first answered from
+the plan it had already seen, without calling the server; asked to try
+anyway, `start_sales_report` came back with the server's own error: "Plan
+limit reached: your company has used 1 of the 1 sales reports in its Free
+plan this month, so this didn't run and nothing was charged."
 
 What went wrong, and what I learned:
 - **The upgrade didn't apply at first.** Production's
