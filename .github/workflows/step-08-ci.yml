@@ -4,6 +4,10 @@ on:
   push:
     # GitHub ignores the paths filter on a tag push, so every step-NN-done
     # tag would run every workflow again on a commit main already tested.
+    # Listing only tags-ignore would stop branch pushes too, so branches
+    # are named as well.
+    branches:
+      - "**"
     tags-ignore:
       - "**"
     paths:
