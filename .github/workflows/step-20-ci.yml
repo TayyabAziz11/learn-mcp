@@ -6,6 +6,10 @@ name: step-20 CI
 # deploying to production. See step-20-billing-and-distribution/NOTES.md.
 on:
   push:
+    # GitHub ignores the paths filter on a tag push, so every step-NN-done
+    # tag would run every workflow again on a commit main already tested.
+    tags-ignore:
+      - "**"
     paths:
       - "step-20-billing-and-distribution/**"
       - ".github/workflows/step-20-ci.yml"

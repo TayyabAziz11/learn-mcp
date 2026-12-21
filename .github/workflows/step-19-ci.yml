@@ -6,6 +6,10 @@ name: step-19 CI
 # deploying to production. See step-19-generative-ui-dashboard/NOTES.md.
 on:
   push:
+    # GitHub ignores the paths filter on a tag push, so every step-NN-done
+    # tag would run every workflow again on a commit main already tested.
+    tags-ignore:
+      - "**"
     paths:
       - "step-19-generative-ui-dashboard/**"
       - ".github/workflows/step-19-ci.yml"
