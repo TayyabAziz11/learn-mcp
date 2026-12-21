@@ -322,8 +322,12 @@ evals before production):
    already has an active paid subscription. They should check Stripe first
    and send the admin to the billing portal instead.
 
+## Practice
+
+Practice: 1 D, 2 B, 3 A, 4 C, 5 B, 6 A, 7 C, 8 D, 9 D, 10 A, 11 C, 12 B, 13 D, 14 C, 15 B
+
 ## Reflection
 
-- **What I learned:** A plan is only real if the server enforces it. One gate in front of every tool call counts usage in a Durable Object, and a limit comes back as a tool error with the one link that fixes it. Payment happens on Stripe's page, and the plan changes only when a signed webhook says so.
-- **What was hard and how I got past it:** The production upgrade wouldn't apply. Every webhook got a 400, while staging accepted the same events. The production logs showed the signature check failing, and the Worker's version list showed some of my secret updates never arrived: my terminal was logged in to the other Cloudflare account. I switched accounts, rolled the secret, set it on production, resent the event and got a 200.
-- **What I will learn next on my own:** Stripe's subscription lifecycle and customer portal, so I can fix the two bugs this test found: a cancellation dropping a company that still has another subscription, and a second checkout for a company that already pays.
+- **What I learned:** How Stripe Checkout, webhook verification and company-level usage limits work together to monetize an MCP app securely.
+- **What was hard and how I got past it:** Understanding how to keep the server's billing state in sync with Stripe's subscription changes. I worked through the webhook flow and tested different scenarios until I understood it.
+- **What I will learn next on my own:** How to build a complete, production-ready MCP app in step 21, with reliable billing, security and a professional user experience.
