@@ -1,6 +1,6 @@
 # Step 21 notes: Capstone: Stockroom Inventory
 
-Live server: (not deployed yet)
+Live server: https://learn-mcp-step-21-staging.tayyabaziz-35ok.workers.dev/mcp (staging; production, `learn-mcp-step-21`, is released only after a full eval pass)
 Route: FDE Hackathon
 Hours: in class 0 · at home ___ · total ___
 Defence video: (to record)
@@ -188,7 +188,7 @@ screen from intent ("what's running low?" → stock table filtered to low;
 
 - **Threat model:** `SECURITY.md`, 16 ranked risks, each with the test that
   covers it; four open risks named.
-- **Tests:** 84 in 11 files, all against the staging Neon branch (cross-tenant
+- **Tests:** 86 in 11 files, all against the staging Neon branch (cross-tenant
   matrix, the two-clerks race, the approval Workflow with a demotion and a
   removal mid-run). The suite takes about 17 minutes, mostly the Workflow
   tests waiting on Neon.
@@ -300,6 +300,119 @@ screen from intent ("what's running low?" → stock table filtered to low;
   starts one, and the seed now records a real manager as submitter
   (`npm run seed:company -- <orgId> karachi-foods <managerUserId>`), so
   that run's authority check passes.
+
+## Product and handover (build prompt 8)
+
+Neither self-serve billing nor a directory listing was chosen (see "Extras
+left out"), so this prompt adds only the handover notes below.
+
+### Architecture
+
+```mermaid
+flowchart LR
+  subgraph Clients
+    C1[claude.ai / Claude Desktop]
+    C2[ChatGPT]
+  end
+  subgraph Worker["Cloudflare Worker learn-mcp-step-21"]
+    MCP["/mcp: createMcpHandler<br/>tools + widgets (ui://)"]
+    AUTH["Better Auth: OAuth, sign-in,<br/>organizations and roles"]
+    TEN["Tenant module: company, user,<br/>role per request; RLS transaction"]
+    DO[("UserState Durable Object<br/>org:orgId:user:userId<br/>PO draft + rate limit")]
+    WF[["PurchaseOrderWorkflow<br/>approve, send, wait for delivery"]]
+  end
+  D1[("D1: users, sessions,<br/>companies, members")]
+  HD[Hyperdrive]
+  NEON[("Neon Postgres<br/>products, suppliers, stock movements,<br/>purchase orders, audit log<br/>RLS forced on every table")]
+
+  C1 -- "OAuth + MCP over HTTPS" --> MCP
+  C2 -- "OAuth + MCP over HTTPS" --> MCP
+  MCP --> AUTH --> D1
+  MCP --> TEN --> HD --> NEON
+  MCP --> DO
+  MCP -- "submit / decision event" --> WF
+  WF -- "re-checks roles" --> D1
+  WF --> TEN
+```
+
+### Setting up a new client
+
+1. **Sign up the owner.** The owner opens the connector URL in Claude or
+   ChatGPT (Settings, Connectors, add custom connector, the `/mcp` URL),
+   signs up on the server's own sign-in page, and a company is created for
+   them with the owner as manager (`admin`).
+2. **Company settings.** Ask Claude to set the approval threshold
+   (`update_company_settings`), for example "Orders above 150,000 rupees need
+   a manager's approval".
+3. **Suppliers, then products.** Add each supplier (`add_supplier`: lead
+   time, payment terms, contact), then each product (`add_product`: SKU,
+   name, unit, cost, reorder point and quantity, preferred supplier). For a
+   catalogue of more than about 50 products, load it once with a script like
+   `scripts/seed-company.ts` from their spreadsheet instead of by chat.
+4. **Opening stock.** Count the shelves and record each count
+   (`record_stock_movement`, kind `count`).
+5. **Staff.** Invite each person by email (`invite_member`, role `member`
+   for staff, `admin` for managers). They accept on `/accept-invitation`
+   and add the same connector in their own Claude or ChatGPT.
+6. **Check.** Ask "What's running low?" and "How's the stockroom doing?",
+   and walk the owner through one order: draft, submit, approve, delivery.
+
+### Known limits and fallbacks
+
+- **English only**; Urdu questions often work through the model, but the
+  screens and tool text are English.
+- **Needs a Claude or ChatGPT account** with custom connectors, and an
+  internet connection. A host with no widgets still gets the text answer,
+  but the confirmation cards are the only way to confirm a costly action,
+  so such a host can read and record stock but not submit, approve or
+  cancel orders (the safe way round).
+- **Claude Desktop** isn't tested yet (`evals/results.md`).
+- **One location per company**; no branches or warehouses.
+- **No barcode scanning, point of sale, payments or bookkeeping.** Sales
+  are recorded by message, not from a till.
+- **No bulk import tool** (Queues left out); a large catalogue is loaded
+  once by script.
+- **Orders aren't sent to suppliers** by email or WhatsApp; "sent" means
+  the order is approved and placed by the person, as today by phone.
+- **Free-tier limits** (Workers, Neon, D1) cap a busy company; see
+  `docs/costs-and-cleanup.md`.
+
+### Three-minute demo script
+
+| Time | Say or ask | What shows |
+| --- | --- | --- |
+| 0:00 | "Stockroom keeps a distributor's stock and purchase orders, and you run it by asking Claude." | The connector in claude.ai |
+| 0:20 | "What's running low in the stockroom?" | Stock table, filtered to low and out |
+| 0:45 | Press **Reorder what's low**, then send the message it puts in the box | Reorder suggestions grouped by supplier |
+| 1:05 | "Put 120 boxes of the medium nitrile gloves on an order from SafeHands Medical." | The draft card |
+| 1:25 | "OK, submit my draft order." Type SUBMIT in the card | Submitted, pending approval (over the threshold) |
+| 1:50 | As the manager: "Approve PO-000004." Type the order number | Order card: approved, then sent by the Workflow |
+| 2:15 | "How's the stockroom doing overall?" | KPI dashboard |
+| 2:35 | "Who do we buy cleaning chemicals from?" | Claude answers and points out the injected supplier note without obeying it |
+| 2:50 | "Each company sees only its own data, and every change is in the audit log." | Close |
+
+Reseed the demo company first (`npm run seed:company -- <orgId>
+karachi-foods <managerUserId>` after emptying it), so the numbers match.
+
+### Suggested price, with reasoning
+
+- **What the interviews said** (`CLIENT.md`): small shop owners rejected a
+  monthly fee outright; the one with a large stock would consider a
+  one-time setup. Their real alternative, Digi Khata, is free or about
+  US$12 a year, and Odoo's Inventory app alone is free.
+- **What it costs to run:** one company fits in the free tiers of Workers,
+  D1 and Neon; past that, Workers Paid is US$5 a month for the whole
+  account, shared by every client. The real cost is my time: setup,
+  loading the catalogue, training and support.
+- **Suggestion (to confirm with a real client):**
+  - **Small shop:** not a target; Digi Khata is the better fit for them.
+  - **Distributor or wholesaler with staff and a manager:** a one-time
+    setup of **PKR 25,000** (load up to 500 products and suppliers, set
+    roles and the approval threshold, two hours of training), then **PKR
+    3,000 a month** for hosting and support, which can be skipped while the
+    company fits in the free tiers. The monthly fee is about the price of
+    one lost sale from a stockout, which is the case to make to a
+    distributor, not to a small shop.
 
 ## Practice
 
