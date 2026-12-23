@@ -1,9 +1,13 @@
 name: step-21 CI
 
 # Stockroom Inventory (the capstone). Every push and pull request runs the
-# tests. A push to main also deploys to staging, checks the zero-cost eval
-# gate, and then waits for a manual approval (the "production" environment's
-# required reviewer) before deploying to production.
+# tests, and a push to main also deploys to staging. A production release
+# is started by hand ("Run workflow" on main): it runs the same tests and
+# staging deploy, then the zero-cost eval gate, then waits for a manual
+# approval (the "production" environment's required reviewer) before
+# deploying to production. The gate runs only then, because it needs a
+# full manual eval pass recorded for the code being released, which an
+# ordinary push doesn't have yet.
 # See step-21-capstone-mcp-app/NOTES.md, "Release".
 on:
   push:
@@ -98,6 +102,8 @@ jobs:
 
   eval-gate:
     needs: deploy-staging
+    # Releases only; a skipped gate also skips deploy-production below.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

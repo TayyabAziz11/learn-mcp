@@ -204,8 +204,15 @@ screen from intent ("what's running low?" → stock table filtered to low;
   `production`), each with its own D1, Hyperdrive and secrets.
 - CI (`.github/workflows/step-21-ci.yml`): every push runs the typecheck,
   migrations on staging, the tests and the architecture check. A push to
-  main deploys to staging, runs the eval gate, then waits for my approval
-  before production.
+  main also deploys to staging. A release is started by hand (**Run
+  workflow** on main in the Actions tab): it runs the eval gate, then waits
+  for my approval before production. Until 2026-12-23 the gate ran on every
+  push to main, which turned every push red while no full pass was
+  recorded (the old runs for 7c993a6 to ab8557d), though the tests and the
+  staging deploy were green.
+- **Before a release:** run all 25 prompts on staging in claude.ai,
+  Claude Desktop and ChatGPT, record them in `evals/manual-passes.json`
+  with the commit that was on staging, push, then start the release.
 
 ### Eval gate
 
