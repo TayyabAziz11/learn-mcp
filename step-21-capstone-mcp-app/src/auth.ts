@@ -150,8 +150,15 @@ export const auth = betterAuth({
     // nuisance is a real but much smaller risk than brute-forcing a known
     // account's password, so /sign-up alone gets a looser, test-friendly
     // rule instead of inheriting the shared default.
+    // /oauth2/token gets the same loose rule. A token exchange only works
+    // with a one-time authorization code plus its PKCE verifier, so a
+    // limit there guards no guessable secret. But the default rule (100
+    // per 10 seconds) only resets after 10 quiet seconds, and the test
+    // suite's steady stream of sign-ins from one IP never gives it those,
+    // so step 21's CI failed with 429s on the token exchange.
     customRules: {
       "/sign-up/*": { window: 10, max: 1000 },
+      "/oauth2/token": { window: 10, max: 1000 },
     },
   },
   // The simplest sign-in method a learner can test end to end locally,

@@ -166,7 +166,8 @@ export async function createAuthorizedUserInOrg(
     });
     if (token.status !== 429 || attempt >= 5) break;
     await token.text();
-    const wait = Number(token.headers.get("Retry-After")) || 10;
+    // Better Auth names its header X-Retry-After (seconds).
+    const wait = Number(token.headers.get("X-Retry-After") ?? token.headers.get("Retry-After")) || 10;
     await new Promise((r) => setTimeout(r, wait * 1000));
   }
   if (!token.ok) {
