@@ -406,13 +406,27 @@ karachi-foods <managerUserId>` after emptying it), so the numbers match.
   loading the catalogue, training and support.
 - **Suggestion (to confirm with a real client):**
   - **Small shop:** not a target; Digi Khata is the better fit for them.
-  - **Distributor or wholesaler with staff and a manager:** a one-time
-    setup of **PKR 25,000** (load up to 500 products and suppliers, set
-    roles and the approval threshold, two hours of training), then **PKR
-    3,000 a month** for hosting and support, which can be skipped while the
-    company fits in the free tiers. The monthly fee is about the price of
-    one lost sale from a stockout, which is the case to make to a
-    distributor, not to a small shop.
+  - **Distributor or wholesaler with 5 to 20 staff and one to three
+    outlets:** **PKR 10,000 per outlet per month** for the service, not
+    the software: a reconciled stock record each month, verified stock
+    reports, reorder recommendations and manager-approved purchase orders
+    (see "Sell the work"). It covers AI usage, hosting, maintenance and
+    the human review. The small shops I interviewed rejected any monthly
+    fee, so this price is aimed at larger distributors and is what the
+    first paid pilot has to test.
+
+## Sell the work (required reading)
+
+The first service I would sell is AI-assisted inventory management and
+reordering, run on Stockroom Inventory, to small and medium wholesalers and
+distributors in Karachi with 5 to 20 staff and one to three outlets, especially
+those still keeping stock by hand or in spreadsheets. What they would pay for
+is the result, not the software: a reconciled stock record each month,
+verified stock reports, reorder recommendations on time, and purchase orders
+that a person has approved. I would start at PKR 10,000 per outlet per month,
+priced on the time saved and the stock errors avoided, and covering AI usage,
+hosting, maintenance and the human review. I would begin with one paid pilot
+and only then take on more businesses.
 
 ## Practice
 

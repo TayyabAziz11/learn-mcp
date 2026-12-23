@@ -83,3 +83,9 @@ Practice: 1 D, 2 B, 3 A, 4 C, 5 B, 6 D, 7 C, 8 A, 9 B, 10 C — **10/10** agains
 | `0001`–`0006` | Carried over from step 06 (staging/normalization, `app_user` role, RLS on the step 05/06 business tables) | shared `step-06`/`step-07` Neon branch, and the new `learn-mcp-step-07-enterprise` project |
 | `0007_tenants_table.sql` | The control-plane `tenants` table (`org_id`, `tier`, `database_binding_name`), queried only via the shared Hyperdrive binding | shared branch only — this table is control-plane metadata, not business data, so it has no reason to exist in a dedicated tenant database |
 | `0008_company_settings.sql` | `company_settings` table (currency, fiscal year start, sales threshold), RLS'd the same way as every other business table | shared branch **and** the enterprise project — this is business data, so it must exist, scoped and isolated, wherever a company's data actually lives |
+
+## Reflection
+
+- **What I learned:** Automated tests can catch hidden data-integrity and authentication bugs that manual testing misses: mine caught company settings being silently overwritten.
+- **What was hard, and how I got past it:** The authentication secret changing between deployments, because the code appeared to work locally. I got past it by replacing the random fallback with a fixed, named placeholder, so a missing secret fails clearly instead of changing on every deploy.
+- **What I'll learn next on my own:** Advanced tenant isolation, database concurrency and integration testing.

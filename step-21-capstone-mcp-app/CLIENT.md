@@ -177,6 +177,10 @@ Monthly pricing was rejected by everyone I asked, so the model to test is
 import and training, with hosting on free tiers while the business is
 small, and an optional paid support visit.
 
+**Price I'll test in the pilot:** PKR 10,000 per outlet per month, aimed at
+larger distributors than the small shops I interviewed; if they also refuse a
+monthly fee, I'll fall back to a one-time setup fee.
+
 ## 6. Live demo
 
 **Not held.** No business agreed to try the app, so there are no demo

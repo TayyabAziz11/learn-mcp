@@ -1,6 +1,6 @@
 # Step 18 notes
 
-Live `/mcp` URL: _not deployed yet_
+Live `/mcp` URL: https://learn-mcp-step-18.hamzakhanlh207.workers.dev/mcp (production; staging: https://learn-mcp-step-18-staging.hamzakhanlh207.workers.dev/mcp)
 
 ## Setup (build prompt 1)
 

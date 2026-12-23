@@ -57,3 +57,9 @@ Practice: 1 A, 2 B, 3 C, 4 D, 5 A, 6 B, 7 D, 8 C, 9 B, 10 C — **10/10** agains
 
 - **A second test account in a different company**, same pattern as steps 07/08, to confirm each widget's data is scoped per-company, not just per-connector — all testing above used a single account.
 - **Reflection**: to write now that all three widgets are confirmed working end to end in both clients.
+
+## Reflection
+
+- **What I learned:** How to build, bundle and deliver interactive React widgets through an MCP server.
+- **What was hard, and how I got past it:** Keeping the widgets working in both Claude and ChatGPT, because their widget environments behave differently.
+- **What I'll learn next on my own:** More advanced widget interactions, state management and cross-client testing.

@@ -120,3 +120,9 @@ Screenshots:
 ## Practice questions
 
 Practice: 1 A, 2 D, 3 B, 4 C, 5 B, 6 A, 7 D, 8 B, 9 C, 10 D — **10/10** against the book's answer key.
+
+## Reflection
+
+- **What I learned:** Search quality has to be measured with realistic questions and retrieval accuracy, rather than assuming the embedding model works well.
+- **What was hard, and how I got past it:** Workers AI has no local simulator, so I couldn't test the real model locally. I got past it by creating a Workers AI API token and running the retrieval eval against the real bge-m3 model, which found the right passage in the top 3 for 10 of 12 questions.
+- **What I'll learn next on my own:** Hybrid search, reranking and other ways to improve retrieval accuracy.
