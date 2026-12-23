@@ -416,8 +416,10 @@ karachi-foods <managerUserId>` after emptying it), so the numbers match.
 
 ## Practice
 
+Practice: 1 B, 2 C, 3 A, 4 D, 5 A, 6 B, 7 C, 8 D, 9 D, 10 A, 11 B, 12 A, 13 D, 14 C, 15 B
+
 ## Reflection
 
-- What I learned:
-- What was hard, and how I got past it:
-- What I will learn next on my own:
+- What I learned: How to turn a client's business requirements into a complete, secure and commercially viable MCP application, choosing technologies based on actual needs rather than unnecessary complexity.
+- What was hard, and how I got past it: Integrating multiple systems while maintaining tenant isolation and cross-client compatibility. I approached it by breaking down the requirements, testing components individually and resolving integration issues.
+- What I will learn next on my own: Advanced AI agent orchestration, self-improving AI workers and how to deploy AI-native applications for real paying clients.
