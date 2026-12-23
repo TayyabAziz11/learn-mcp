@@ -1,0 +1,7 @@
+{
+  "baseline": {
+    "passRate": 0.9,
+    "source": "Carried over from step 20 as a starting point. Stockroom Inventory gets its own eval set and passes; none is recorded yet, so the release gate blocks production until one is."
+  },
+  "passes": []
+}

@@ -1,0 +1,33 @@
+# Copy to .dev.vars for local dev, the tests and `npm run migrate` against the
+# staging branch of the Neon project learn-mcp-step-21. Copy it again to
+# .dev.vars.production (connection strings for the production branch) for
+# `npm run migrate:production` only. Both files are git-ignored. The deployed
+# Workers' own secrets are set separately with
+# `npx cf workers secrets update <NAME> --mode staging|production`, run by you.
+BETTER_AUTH_SECRET=replace-with-a-long-random-string
+BETTER_AUTH_URL=http://localhost:8787
+# The branch owner's direct (non-pooled) connection string, for
+# scripts/migrate.ts and scripts/seed-company.ts only, which run on your own
+# machine. The deployed Worker never sees it: it reaches Neon through
+# Hyperdrive as app_user. Neon console > learn-mcp-step-21 > the branch > Connect.
+DATABASE_URL=postgresql://neondb_owner:password@host/neondb?sslmode=require
+# The password scripts/migrate.ts gives the app_user role (24 characters or
+# more). Generate one with
+# `node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"`.
+# Never committed: steps 6 to 20 wrote it into a migration instead.
+APP_USER_PASSWORD=replace-with-a-long-random-password
+# What the tests and `cf dev` use in place of Hyperdrive: the same branch, as
+# app_user with the password above, so they run under the same role and
+# row-level security as the deployed Worker.
+CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgresql://app_user:password@host/neondb?sslmode=require
+# Optional: Google sign-in. Leave both blank to skip it. Authorized redirect
+# URI: <BETTER_AUTH_URL>/api/auth/callback/google.
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+# HMAC key sealing the requestState of confirmations (src/confirmations.ts),
+# 32 bytes or more. Generate with
+# `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
+CONFIRMATION_SEAL_KEY=replace-with-a-long-random-string-at-least-32-bytes
+# For scripts/eval-tools.ts only (`npm run evals`), which calls the Claude API
+# from your machine. Optional: leave blank and run the evaluation by hand.
+ANTHROPIC_API_KEY=

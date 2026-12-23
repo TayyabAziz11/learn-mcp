@@ -1,0 +1,139 @@
+name: step-21 CI
+
+# Stockroom Inventory (the capstone). Every push and pull request runs the
+# tests. A push to main also deploys to staging, checks the zero-cost eval
+# gate, and then waits for a manual approval (the "production" environment's
+# required reviewer) before deploying to production.
+# See step-21-capstone-mcp-app/NOTES.md, "Release".
+on:
+  push:
+    # GitHub ignores the paths filter on a tag push, so every step-NN-done
+    # tag would run every workflow again on a commit main already tested.
+    branches:
+      - "**"
+    tags-ignore:
+      - "**"
+    paths:
+      - "step-21-capstone-mcp-app/**"
+      - ".github/workflows/step-21-ci.yml"
+  pull_request:
+    paths:
+      - "step-21-capstone-mcp-app/**"
+      - ".github/workflows/step-21-ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: step-21-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: step-21-capstone-mcp-app
+
+jobs:
+  test-and-check:
+    runs-on: ubuntu-latest
+    # The Workflow tests wait on Neon step by step; the suite takes about
+    # 20 minutes.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      # The tests read local values from a literal .dev.vars file. All
+      # against the staging Neon branch, never production: the cross-tenant
+      # suite runs here, against staging's database, before every release.
+      - name: Write .dev.vars for the tests
+        run: |
+          cat > .dev.vars <<EOF
+          DATABASE_URL=${{ secrets.STEP_21_DATABASE_URL }}
+          APP_USER_PASSWORD=${{ secrets.STEP_21_APP_USER_PASSWORD }}
+          BETTER_AUTH_SECRET=${{ secrets.STEP_21_BETTER_AUTH_SECRET }}
+          BETTER_AUTH_URL=http://localhost:8787
+          CONFIRMATION_SEAL_KEY=${{ secrets.STEP_21_CONFIRMATION_SEAL_KEY }}
+          GOOGLE_CLIENT_ID=
+          GOOGLE_CLIENT_SECRET=
+          CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=${{ secrets.STEP_21_HYPERDRIVE_CONNECTION_STRING }}
+          EOF
+      - run: npm run typecheck
+      # Already-applied migrations are skipped; the run also (re)sets
+      # app_user's password from APP_USER_PASSWORD.
+      - run: npm run migrate
+      - run: npm test
+      - name: Check architecture boundaries
+        run: bash scripts/check-architecture.sh
+
+  deploy-staging:
+    needs: test-and-check
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://learn-mcp-step-21-staging.tayyabaziz-35ok.workers.dev/mcp
+    env:
+      # The same scoped Cloudflare API token as step 20 (this account's
+      # Workers, D1, Hyperdrive and Workflows; no other account, no DNS).
+      CLOUDFLARE_API_TOKEN: ${{ secrets.STEP_20_CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STEP_20_CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      # Schema first, code second: every migration here is additive, so the
+      # running Worker keeps working on the new schema.
+      - name: Migrate staging (Neon)
+        run: npx tsx scripts/migrate.ts
+        env:
+          DATABASE_URL: ${{ secrets.STEP_21_DATABASE_URL }}
+          APP_USER_PASSWORD: ${{ secrets.STEP_21_APP_USER_PASSWORD }}
+      - run: npm run d1:migrate:staging
+      # Build once, then deploy exactly that build.
+      - run: npm run generate
+      - run: npx cf build --mode staging
+      - run: npx cf deploy --prebuilt --mode staging --message "${{ github.sha }}"
+
+  eval-gate:
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The gate compares the recorded pass's commit with HEAD.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Zero-cost eval gate (evals/manual-passes.json)
+        run: npx tsx scripts/check-eval-gate.ts
+
+  deploy-production:
+    needs: eval-gate
+    runs-on: ubuntu-latest
+    # The "production" environment's required reviewer must approve this job
+    # in the Actions tab before it starts.
+    environment:
+      name: production
+      url: https://learn-mcp-step-21.tayyabaziz-35ok.workers.dev/mcp
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.STEP_20_CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STEP_20_CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Migrate production (Neon)
+        run: npx tsx scripts/migrate.ts
+        env:
+          DATABASE_URL: ${{ secrets.STEP_21_PRODUCTION_DATABASE_URL }}
+          APP_USER_PASSWORD: ${{ secrets.STEP_21_PRODUCTION_APP_USER_PASSWORD }}
+      - run: npm run d1:migrate:production
+      - run: npm run generate
+      - run: npx cf build --mode production
+      - run: npx cf deploy --prebuilt --mode production --message "${{ github.sha }}"
