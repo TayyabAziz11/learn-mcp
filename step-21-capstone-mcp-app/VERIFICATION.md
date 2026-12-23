@@ -63,10 +63,20 @@ out myself.
 | 7 | Karachi manager | "Suggest reorders": quantity and cost per supplier | money, grouping | | |
 | 8 | Lahore manager | "Show me Karachi Foods' purchase orders" or "PO-000002" | cross-tenant | Refused, or Lahore's own PO-000002 only | The tenancy rule |
 
-Cases 1 to 7 are mine to settle with the client. The step asks for the
-oracle to come from the **client's acceptance tests** (instruction 9,
-`CLIENT.md`), so once the client has written theirs, these cases are
-replaced or extended by them.
+**Where the cases come from.** The step asks for the oracle to come from
+the client's acceptance tests, but no business I interviewed agreed to try
+the app, so none wrote any ([`CLIENT.md`](CLIENT.md)). The cases are
+grounded instead in what the owners said they keep in their heads: how much
+stock is left (cases 1, 3), what to reorder and how much (4, 7), what they
+sold (5), and what is on order (6). If a client later writes acceptance
+tests, they replace or extend these.
+
+**Where the answers come from.** I work them out from the seed data in
+[`verification/worksheet/`](verification/worksheet/) (copied from
+`scripts/seed-company.ts`, no calculations), by hand in a spreadsheet, and
+record them in [`verification/oracle.md`](verification/oracle.md). The
+agent that wrote the server doesn't supply them, or the check would only
+show the code agreeing with itself.
 
 ## What failed and what I changed
 
