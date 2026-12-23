@@ -1,0 +1,6 @@
+po_number,supplier,status,submitted_days_ago,notes,sku,quantity,unit_cost_pkr,line_total_pkr (you fill)
+PO-000001,Indus Packaging,received,20,,BOX-MEAL-1,200,900,
+PO-000001,Indus Packaging,received,20,,FOIL-30,60,650,
+PO-000002,SafeHands Medical,sent,4,,GLV-NIT-L,60,1450,
+PO-000003,CleanPro Chemicals,pending_approval,1,Before Eid rush.,SAN-5L,30,3200,
+PO-000003,CleanPro Chemicals,pending_approval,1,Before Eid rush.,DEG-5L,24,2900,

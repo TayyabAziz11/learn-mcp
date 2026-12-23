@@ -1,0 +1,7 @@
+entry,days_ago,how_the_seed_sizes_it,quantity_for_GLV-NIT-M (you fill)
+1,28,"round(total_sold / 6), but no more than what is left",
+2,23,"round(total_sold / 6), but no more than what is left",
+3,18,"round(total_sold / 6), but no more than what is left",
+4,13,"round(total_sold / 6), but no more than what is left",
+5,8,"round(total_sold / 6), but no more than what is left",
+6,3,"whatever is left of total_sold",

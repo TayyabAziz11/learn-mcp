@@ -1,0 +1,11 @@
+sku,name,unit,unit_cost_pkr,reorder_point,reorder_quantity,supplier,opening_receipt,total_sold,on_hand (you fill),stock_value_pkr (you fill),low_or_out (you fill),units_below_reorder_point (you fill)
+GLV-NIT-M,"Nitrile gloves, medium (box of 100)",box,1450,40,120,SafeHands Medical,160,131,,,,
+GLV-NIT-L,"Nitrile gloves, large (box of 100)",box,1450,30,90,SafeHands Medical,100,52,,,,
+BOX-MEAL-1,"Meal box, single compartment (pack of 50)",pack,900,60,200,Indus Packaging,300,255,,,,
+BOX-MEAL-3,"Meal box, three compartments (pack of 50)",pack,1150,40,150,Indus Packaging,180,70,,,,
+CUP-PP-12,"Soup cup with lid, 12 oz (pack of 50)",pack,1300,25,80,Indus Packaging,80,80,,,,
+FOIL-30,"Aluminium foil roll, 30 cm",roll,650,20,60,Indus Packaging,60,22,,,,
+SAN-5L,"Food-safe sanitiser, 5 litre",can,3200,10,30,CleanPro Chemicals,30,24,,,,
+DEG-5L,"Kitchen degreaser, 5 litre",can,2900,8,24,CleanPro Chemicals,24,9,,,,
+HNET-100,Hair nets (pack of 100),pack,700,15,40,SafeHands Medical,40,12,,,,
+APR-DISP,Disposable aprons (pack of 100),pack,1100,10,30,SafeHands Medical,30,26,,,,
