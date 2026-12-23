@@ -260,6 +260,23 @@ export async function deliverEvent(
   for (const subscription of subscriptions) {
     if (!subscription.webhookUrl) continue; // "interested" only — polls list_recent_events instead
     if (!subscription.eventTypes.includes(event.type)) continue;
+    // Sending company data to a webhook is a consequential action, so the
+    // subscriber's membership is re-checked against D1 right before each
+    // send (AGENTS.md, "Authority at run time"): someone removed from the
+    // company since they subscribed must stop receiving its events. Their
+    // subscription is dropped, so it can't come back on a later event.
+    const stillMember = await tenantCtx.env.DB.prepare(
+      "SELECT 1 AS ok FROM member WHERE userId = ? AND organizationId = ?",
+    )
+      .bind(subscription.userId, envelope.orgId)
+      .first<{ ok: number }>();
+    if (!stillMember) {
+      await stub.unsubscribe(subscription.userId);
+      console.warn(
+        `event ${event.eventId} (org ${envelope.orgId}): subscriber is no longer a member; subscription removed, not delivered`,
+      );
+      continue;
+    }
     await deliverToWebhook(subscription.webhookUrl, event, envelope);
   }
   await forTenant(tenantCtx, (client) => markEventDelivered(client, envelope.orgId, eventId));

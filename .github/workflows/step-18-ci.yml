@@ -1,9 +1,10 @@
 name: step-18 CI
 
-# Every push and pull request runs the tests. A push to main also deploys to
-# staging, checks the zero-cost eval gate, and then waits for a manual
-# approval (the "production" environment's required reviewer) before
-# deploying to production. See step-18-deploy-and-test/NOTES.md.
+# Every push and pull request runs the tests, and a push to main also
+# deploys to staging. A production release is started by hand ("Run
+# workflow" on main): it runs the same tests and staging deploy, then the
+# zero-cost eval gate, then waits for a manual approval (the "production"
+# environment's required reviewer) before deploying to production. See step-18-deploy-and-test/NOTES.md.
 on:
   push:
     # GitHub ignores the paths filter on a tag push, so every step-NN-done
@@ -21,6 +22,7 @@ on:
     paths:
       - "step-18-deploy-and-test/**"
       - ".github/workflows/step-18-ci.yml"
+  workflow_dispatch:
 
 # One release at a time; a newer push to main waits rather than racing a
 # deploy that is already running.
@@ -76,7 +78,7 @@ jobs:
 
   deploy-staging:
     needs: test-and-check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: staging
@@ -107,6 +109,10 @@ jobs:
 
   eval-gate:
     needs: deploy-staging
+    # Releases only ("Run workflow" on main). On an ordinary push the gate
+    # and the production deploy are skipped, so a push never leaves a
+    # production deployment waiting for approval.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

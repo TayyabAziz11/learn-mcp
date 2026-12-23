@@ -12,6 +12,32 @@ This step's Neon project (`learn-mcp-step-05` project, since branches share one 
 
 Hyperdrive config `learn-mcp-step-06-sales` (`afeee0f59f6b43058334f1be93ac8a38`) points at the `step-06` branch, connecting as `app_user` (not the branch owner), with query caching **disabled**. This matters specifically because of row-level security: Hyperdrive's query cache keys on the query text alone, not on the per-transaction `app.tenant_id` value a request sets — with caching on, an identical query string from two different companies could return one company's cached rows to the other (book lesson 19.9). `wrangler.jsonc`'s `hyperdrive` binding is the only way `src/db.ts` reaches Postgres now; `DATABASE_URL` in `.dev.vars` is kept only for `scripts/migrate.ts` and `scripts/seed-company.ts`, which run on this machine with owner privileges and can't go through Hyperdrive.
 
+### Current state: this step's Hyperdrive config was retired (2026-12-09)
+
+After this step was tagged, the Cloudflare account reached
+the free plan's limit of 10 Hyperdrive configs. To make room for step 12, I
+deleted `learn-mcp-step-06-sales` (`afeee0f5…`), as recorded in
+`step-12-queues/wrangler.jsonc`. So today:
+
+- The Worker is still deployed: `/mcp` answers `401` with its OAuth
+  metadata, and sign-in works (D1 is untouched).
+- The tools that read the sales database fail, because the Hyperdrive
+  binding points at a config that no longer exists.
+- The Neon `step-06` branch, its data and its migrations are unchanged; only
+  the connection config is gone.
+
+To bring it back (about 15 minutes, on the first Cloudflare account):
+
+1. Free one Hyperdrive slot, for example by retiring a config of an older,
+   already-graded step and noting it there, or use the paid plan.
+2. In my own terminal, recreate the config against the `step-06` branch as
+   `app_user`, with caching off:
+   `npx wrangler hyperdrive create learn-mcp-step-06-sales --connection-string="<app_user connection string>" --caching-disabled`
+   (the password goes only into that terminal, never into chat or a file).
+3. Put the new ID in `wrangler.jsonc` (`hyperdrive[0].id`) and redeploy with
+   `npm run deploy`.
+4. Call `list_orders` from Claude to confirm.
+
 ## The least-privilege `app_user` role (`db/migrations/0005_app_user_role.sql`)
 
 Created with plain SQL (`CREATE ROLE ... NOBYPASSRLS`), never through the Neon console or API — both of those create a role that inherits membership in `neon_superuser`, which carries `BYPASSRLS` and would make every row-level security policy added later a no-op for that role. `app_user` gets `SELECT, INSERT, UPDATE, DELETE` on every business table and the sequences behind their UUID defaults, `SELECT` on the shared `staging` schema (needed by `compare_designs`), and explicitly **no `TRUNCATE`** — `TRUNCATE` ignores row-level security entirely, so a role that could run it could always wipe another tenant's rows no matter what policies exist.
