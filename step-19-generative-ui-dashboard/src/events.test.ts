@@ -9,8 +9,9 @@
 // check (practice question 6's design rule, enforced here rather than
 // trusted to the platform).
 import { env, SELF } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
-import { createAuthorizedUser } from "./test-auth-helpers";
+import { exports } from "cloudflare:workers";
+import { describe, expect, it, vi } from "vitest";
+import { createAuthorizedUser, createAuthorizedUserInOrg, removeMembership } from "./test-auth-helpers";
 import { withTenantConnection } from "./db";
 import { isSafeWebhookUrl } from "./events";
 
@@ -261,6 +262,55 @@ describe("isSafeWebhookUrl: the same-depth check this step's README asks for", (
 
   it("rejects an unparseable URL instead of throwing", () => {
     expect(isSafeWebhookUrl("not a url")).toBe(false);
+  });
+});
+
+describe("delivery re-checks the subscriber's membership before each send", () => {
+  it("stops sending to a subscriber removed from the company, and drops their subscription", async () => {
+    const owner = await createAuthorizedUser(`events-owner-${crypto.randomUUID()}@karachifoods.test`);
+    const staff = await createAuthorizedUserInOrg(`events-staff-${crypto.randomUUID()}@karachifoods.test`, {
+      orgId: owner.orgId,
+      role: "member",
+    });
+    const webhookUrl = `https://hooks.example.com/${crypto.randomUUID()}`;
+    await callTool(staff.accessToken, "subscribe_to_events", { eventTypes: ["order.created"], webhookUrl });
+
+    const { productId, customerId } = await seedProductAndCustomer(owner.orgId);
+    await callTool(owner.accessToken, "create_order", { customerId, lineItems: [{ productId, quantity: 1 }] });
+    const recent = await callTool(owner.accessToken, "list_recent_events", {});
+    const orderEvent = (recent.result.structuredContent.events as Array<{ eventId: string; type: string }>).find(
+      (e) => e.type === "order.created",
+    )!;
+
+    const { deliverEvent } = await import("./events");
+    const { resolveTenantTier } = await import("./tenant-router");
+    const { tier, databaseBindingName } = await resolveTenantTier(env, owner.orgId);
+    const deliver = () =>
+      deliverEvent(
+        { env, orgId: owner.orgId, tier, databaseBindingName },
+        { orgId: owner.orgId, userId: owner.userId, requestId: crypto.randomUUID() },
+        orderEvent.eventId,
+      );
+    const sentTo = (spy: { mock: { calls: unknown[][] } }) =>
+      spy.mock.calls.filter(([input]) => String(input instanceof Request ? input.url : input) === webhookUrl).length;
+
+    // While the subscriber is a member, the event is sent to their webhook.
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 200 }));
+    try {
+      await deliver();
+      expect(sentTo(fetchSpy)).toBe(1);
+
+      // Removed from the company: the same event is not sent again, and
+      // the subscription is gone.
+      await removeMembership(staff.userId, owner.orgId);
+      await deliver();
+      expect(sentTo(fetchSpy)).toBe(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+    const { tenantCompanyObjectName } = await import("./tenant");
+    const stub = exports.CompanyEvents.getByName(tenantCompanyObjectName({ orgId: owner.orgId }));
+    expect(await stub.mySubscription(staff.userId)).toBeNull();
   });
 });
 

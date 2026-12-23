@@ -2388,12 +2388,10 @@ async function processEventsQueueBatch(batch: MessageBatch<EventDeliveryMessage>
         message.ack();
         continue;
       }
-      // Unlike bulk_import_orders' writes, delivering an event makes no
-      // business-table write of its own and needs no admin re-check —
-      // delivery just reads an already-committed row and POSTs it to
-      // subscribers this company's own members registered, so there is
-      // no new authority to re-verify here (unlike AGENTS.md's "Authority
-      // at run time" cases, which all guard a *write*).
+      // Delivering an event makes no business-table write, but it does
+      // send company data out, so deliverEvent (src/events.ts) re-checks
+      // each subscriber's current membership before each send and drops
+      // the subscription of anyone removed since they subscribed.
       await withSpan("events.deliver", envelope.requestId, () => deliverEvent(tenantCtx, envelope, eventId));
       message.ack();
     } catch (err) {
